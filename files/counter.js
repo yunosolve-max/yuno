@@ -541,7 +541,7 @@ function reportData(bills) {
     r.total += b.total; r.gst += b.gst; r.discount += b.discount; r.pay[b.pay] += b.total;
     b.lines.forEach(l => { const x = r.items.get(l.name) || { qty: 0, amt: 0 }; x.qty += l.qty; x.amt += l.qty * l.price; r.items.set(l.name, x); });
   });
-  r.top = [...r.items.entries()].sort((a, b) => b[1].qty - a[1].qty).slice(0, 8);
+  r.top = [...r.items.entries()].sort((a, b) => b[1].qty - a[1].qty);
   return r;
 }
 function billsList(bills) {
@@ -616,8 +616,8 @@ function insightsHtml() {
   const wkText = 'Best day: ' + names[best] + (slow !== best ? '. Slowest: ' + names[slow] : '');
   const wkBlock = '<section class="panel-lite chart"><h3>Average sales by day</h3><p class="muted chart-sub">' + wkText + '</p>' +
     barsHtml(names.map((n, i) => [n, avg[i], i === best]), wkText) + '</section>';
-  const top = Object.entries(items).sort((a, b) => b[1].q - a[1].q).slice(0, 5), topMax = Math.max(1, ...top.map(t => t[1].q));
-  const topBlock = '<section class="panel-lite chart"><h3>Best sellers</h3><p class="muted chart-sub">This month so far</p><ul class="hbars">' +
+  const top = Object.entries(items).sort((a, b) => b[1].q - a[1].q), topMax = Math.max(1, ...top.map(t => t[1].q));
+  const topBlock = '<section class="panel-lite chart"><h3>All items sold</h3><p class="muted chart-sub">This month so far, ' + plural(top.length, 'item') + '</p><ul class="hbars">' +
     top.map(([n, x]) => '<li><span class="hb-name">' + esc(n) + '</span><span class="hb-track"><i style="width:' + Math.round(x.q / topMax * 100) + '%"></i></span><b>' + x.q + '</b></li>').join('') + '</ul></section>';
   const [y, m] = S.calMonth.split('-').map(Number);
   return '<div class="sec-head"><h2>' + new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long' }) + ' at a glance</h2></div><div class="charts">' + hourBlock + wkBlock + topBlock + '</div>';
@@ -652,7 +652,7 @@ function billsView() {
       '<div class="rep-card"><span class="stat-label">GST</span><span class="stat-num">' + rupee(r.gst) + '</span></div>' +
       '<div class="rep-card"><span class="stat-label">Discounts</span><span class="stat-num">' + rupee(r.discount) + '</span></div></div>' +
       '<div class="rep-cols"><section class="panel-lite"><h3>Bills</h3>' + billsList(bills) + '</section>' +
-      '<section class="panel-lite"><h3>Top items</h3>' + (r.top.length ? '<ul class="bill-rows">' + r.top.map(([n, x]) => '<li><span class="br-main"><b>' + esc(n) + '</b><span class="muted">' + x.qty + ' sold</span></span><span class="br-amt">' + rupee(x.amt) + '</span></li>').join('') + '</ul>' : '<p class="empty">No sales on this day.</p>') + '</section></div>';
+      '<section class="panel-lite"><h3>All items sold</h3>' + (r.top.length ? '<p class="muted chart-sub">' + plural(r.top.length, 'item') + ', ' + r.top.reduce((n, [, x]) => n + x.qty, 0) + ' sold in total</p><ul class="bill-rows">' + r.top.map(([n, x]) => '<li><span class="br-main"><b>' + esc(n) + '</b><span class="muted">' + x.qty + ' sold</span></span><span class="br-amt">' + rupee(x.amt) + '</span></li>').join('') + '</ul>' : '<p class="empty">No sales on this day.</p>') + '</section></div>';
   }
   return '<div class="wrap page"><div class="sec-head"><h2>Bills and sales</h2></div><div class="sales-main">' + main + (isToday ? waitHtml() : '') + insightsHtml() + '</div></div>';
 }
@@ -1285,7 +1285,7 @@ function printReport() {
   const bills = dayBills() || [], r = reportData(bills), st = S.cafe.settings;
   doPrint('receipt', '<div class="receipt w' + st.paper + '">' + receiptHead() + '<hr><p class="r-c r-b">SALES REPORT</p><p class="r-c">' + esc(S.reportDate.split('-').reverse().join('-')) + '</p><hr>' +
     rrow('Bills', r.count) + rrow('Total sales', money2(r.total), 'r-b') + rrow('Cash', money2(r.pay.cash)) + rrow('UPI', money2(r.pay.upi)) + rrow('Card', money2(r.pay.card)) +
-    rrow('GST collected', money2(r.gst)) + rrow('Discounts', money2(r.discount)) + rrow('Cancelled bills', r.voided) + '<hr><p class="r-b">Top items</p>' +
+    rrow('GST collected', money2(r.gst)) + rrow('Discounts', money2(r.discount)) + rrow('Cancelled bills', r.voided) + '<hr><p class="r-b">Items sold</p>' +
     r.top.map(([n, x]) => rrow(esc(n) + ' x ' + x.qty, money2(x.amt))).join('') + '<hr><p class="r-c r-small">Printed ' + fmtDateTime(Date.now()) + '</p></div>', '@page{margin:0}');
 }
 
