@@ -6,12 +6,7 @@ import {
 } from './fb.js';
 import {
   $, esc, rupee, money2, shortCode, toMs, ago, ls, toast, unlockAudio, chime, alarm, stopAlarm, alarmPlaying, audioReady,
-  cleanCafe, newId, BRAND_SVG, dayKey, fmtTime, fmtDateTime, iconFor, bizDay, bizStart, payAmount, shortMoney, processPhoto, ALLERGENS, SPICE, loginError, printOut, printKot, kotAuto, kotPrintedOnce, lbPeriods, LB_GAMES, normPhone, phoneShow, waLink, billMessage, clubMessage, MSG_DEFAULT, MSG_TAGS, posterUrl, processPoster } from './common.js';
-import { pushUI } from './push.js';
-import { pushOrder } from './push-send.js';
-
-// Phone alerts (work even when the phone is locked). See the Alerts button in the top bar.
-const push = pushUI({ role: 'counter', ctx: () => ({ user: S.user, cafeId: S.cafeId }), onChange: () => render() });
+  cleanCafe, applyBackground, newId, BRAND_SVG, dayKey, fmtTime, fmtDateTime, iconFor, bizDay, bizStart, payAmount, shortMoney, processPhoto, ALLERGENS, SPICE, loginError, printOut, printKot, kotAuto, kotPrintedOnce, lbPeriods, LB_GAMES, normPhone, phoneShow, waLink, billMessage, clubMessage, MSG_DEFAULT, MSG_TAGS, posterUrl, processPoster } from './common.js';
 
 const params = new URLSearchParams(location.search);
 const VIEWS = ['tables', 'bills', 'purchases', 'customers', 'menu', 'settings'];
@@ -41,7 +36,7 @@ const S = {
   pos: null, drafts: {}, posCat: 'all', posSearch: '', cartOpen: false, acceptMins: {},
   billsTab: 'today', reportDate: '', calMonth: '', monthDays: null, dayBills: null, photos: undefined, endHour: null, calOpen: false,
   pMonth: '', exp: null, pDays: null, pBusy: false, pDraft: { name: '', amount: '', cat: 'stock', pay: 'cash', date: '', note: '', err: '' },
-  customers: null, custSeg: 'winback', custSearch: '', quickPhone: {}, reqAll: false, clubDraft: null, clubSaving: false, custSend: 'reminder', posterImg: undefined, posterBusy: false,
+  customers: null, custSeg: 'winback', custSearch: '', quickPhone: {}, reqAll: false, clubDraft: null, clubSaving: false, msgEdit: false, posterImg: undefined, posterBusy: false,
   // How the customer gets the bill. Remembered on this device. Only used when the WhatsApp feature is on.
   bill: { paper: ls.get('yuno:billPaper', true) !== false, wa: ls.get('yuno:billWa', false) === true },
   soundOn: ls.get('yumotap:sound', true), alarmRepeat: ls.get('yumotap:alarmRepeat', true),
@@ -143,7 +138,7 @@ function writeCafe(data, okMsg) {
 async function updateOrder(id, data, okMsg) {
   if (S.pending[id]) return false;
   S.pending[id] = true; render();
-  try { await updateDoc(orderRef(id), Object.assign({}, data, { updatedAt: serverTimestamp() })); if (data.status) pushOrder(S.cafeId, id); if (okMsg) toast(okMsg); return true; }
+  try { await updateDoc(orderRef(id), Object.assign({}, data, { updatedAt: serverTimestamp() })); if (okMsg) toast(okMsg); return true; }
   catch (e) { toast('That didn\u2019t save. Check your internet and try again.'); return false; }
   finally { delete S.pending[id]; render(); }
 }
@@ -158,7 +153,6 @@ async function decideOrder(id, data, okMsg) {
       if (!sn.exists() || sn.data().status !== 'new') throw Object.assign(new Error('taken'), { code: 'taken' });
       tx.update(orderRef(id), Object.assign({}, data, { decidedBy: 'counter', updatedAt: serverTimestamp() }));
     });
-    if (data.status) pushOrder(S.cafeId, id);
     if (okMsg) toast(okMsg); return true;
   } catch (e) {
     toast(e && e.code === 'taken' ? 'The kitchen already handled this order.' : 'That didn\u2019t save. Check your internet and try again.');
@@ -302,13 +296,13 @@ function startCafe() {
   let firstCalls = true; const seen = new Set();
   subs.push(onSnapshot(cafeRef(), snap => {
     if (!snap.exists()) { stopSubs(); S.phase = 'nocafe'; render(); return; }
-    S.cafe = cleanCafe(snap.data());
+    S.cafe = cleanCafe(snap.data()); applyBackground(S.cafe.brand);
     syncCustomers();
     const h = S.cafe.settings.dayEndHour;
     if (S.phase !== 'ready') {
       S.phase = 'ready'; S.endHour = h; S.reportDate = today(); S.calMonth = S.reportDate.slice(0, 7);
       S.pMonth = S.reportDate.slice(0, 7);
-      keepAwake(); push.sync(); subscribeDay(); if (S.view === 'bills') subscribeMonth(); if (S.view === 'purchases') subscribePurchases();
+      keepAwake(); subscribeDay(); if (S.view === 'bills') subscribeMonth(); if (S.view === 'purchases') subscribePurchases();
       ensureSummaries().then(updatePopular);
     } else if (h !== S.endHour) {
       S.endHour = h; S.reportDate = today(); S.calMonth = S.reportDate.slice(0, 7);
@@ -381,12 +375,12 @@ function renderChrome() {
   if (!ready) return;
   const req = requests();
   const current = S.view === 'pos' ? 'tables' : S.view;
-  const cq = custQueue().length;
+  const cq = custQueue('winback').length;
   const navBtns = VIEWS.filter(v => v !== 'customers' || S.cafe.whatsapp).map(v => '<button type="button" data-action="view" data-v="' + v + '" aria-current="' + (current === v ? 'page' : 'false') + '">' + ICONS[v] + '<span>' + v[0].toUpperCase() + v.slice(1) + '</span>' + (v === 'tables' && req ? '<b class="nav-badge">' + req + '</b>' : '') + (v === 'customers' && cq ? '<b class="nav-badge">' + cq + '</b>' : '') + '</button>').join('');
   $('#top-nav').innerHTML = navBtns;
   nav.innerHTML = navBtns;
   $('#top-cafe').innerHTML = (S.cafe.brand.logo ? '<img class="top-logo" src="' + S.cafe.brand.logo + '" alt="">' : '') + esc(S.cafe.name + (S.cafe.acceptingOrders ? '' : ' (orders paused)'));
-  $('#top-tools').innerHTML = '<button type="button" class="icon-btn' + (S.soundOn ? '' : ' off') + '" data-action="sound" aria-pressed="' + S.soundOn + '" aria-label="' + (S.soundOn ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on') + '">' + (S.soundOn ? ICONS.bell : ICONS.mute) + '</button>' + push.button();
+  $('#top-tools').innerHTML = '<button type="button" class="icon-btn' + (S.soundOn ? '' : ' off') + '" data-action="sound" aria-pressed="' + S.soundOn + '" aria-label="' + (S.soundOn ? 'Sound on. Tap to mute' : 'Sound off. Tap to turn on') + '">' + (S.soundOn ? ICONS.bell : ICONS.mute) + '</button>';
 }
 
 /* ---------- Login + notes ---------- */
@@ -663,16 +657,16 @@ function billsView() {
   return '<div class="wrap page"><div class="sec-head"><h2>Bills and sales</h2></div><div class="sales-main">' + main + (isToday ? waitHtml() : '') + insightsHtml() + '</div></div>';
 }
 
-/* ---------- Customers > Messages: the owner writes every message ---------- */
-const NUMF = ['clubValidDays', 'clubRewardEvery', 'clubWinbackDays', 'clubSecondDays', 'clubRegularVisits', 'clubRegularQuiet'];
+/* ---------- Customers: three simple WhatsApp messages ----------
+   1. Bill message, 2. Visit again message, 3. Offer message. The owner can see and change the words of each one. */
+const NUMF = ['clubValidDays', 'clubWinbackDays'];
 const SAMPLE_BILL = { billNo: 101, label: 'Table 4', lines: [{ name: 'Masala Chai', qty: 2, price: 20 }, { name: 'Samosa', qty: 2, price: 15 }], subtotal: 70, discount: 0, gst: 3.5, gstPct: 5, total: 74, pay: 'upi' };
+const MSG_TABS = [['bill', '1', 'Bill message'], ['winback', '2', 'Visit again'], ['offer', '3', 'Offer']];
 function clubDraftInit() {
   const st = S.cafe.settings, D = {};
-  ['clubOffer', 'clubValidDays', 'clubRewardEvery', 'clubReward', 'clubWinbackOn', 'clubWinbackDays', 'msgWinbackOffer', 'clubSecondOn', 'clubSecondDays', 'msgSecondOffer',
-    'clubRegularOn', 'clubRegularVisits', 'clubRegularQuiet', 'msgRegularOffer', 'msgBillOffer', 'msgContact', 'msgStop', 'clubPosterLink', 'msgReminderPoster', 'msgBillPoster'].forEach(k => { D[k] = st[k]; });
-  D.msgPoster = st.msgPoster || MSG_DEFAULT.poster;
-  D.msgOfferLine = st.msgOfferLine || MSG_DEFAULT.offerLine; D.msgBillTop = st.msgBillTop || MSG_DEFAULT.billTop; D.msgBillEnd = st.msgBillEnd || MSG_DEFAULT.billEnd;
-  D.msgWinback = st.msgWinback || MSG_DEFAULT.winback; D.msgSecond = st.msgSecond || MSG_DEFAULT.second; D.msgRegular = st.msgRegular || MSG_DEFAULT.regular;
+  ['clubOffer', 'clubValidDays', 'clubWinbackDays', 'msgContact', 'clubPosterLink'].forEach(k => { D[k] = st[k]; });
+  D.msgBillTop = st.msgBillTop || MSG_DEFAULT.billTop; D.msgBillEnd = st.msgBillEnd || MSG_DEFAULT.billEnd;
+  D.msgWinback = st.msgWinback || MSG_DEFAULT.winback; D.msgOffer = st.msgOffer || MSG_DEFAULT.offer;
   return D;
 }
 function draftCafe() {
@@ -681,28 +675,23 @@ function draftCafe() {
   return { name: S.cafe.name, settings: st };
 }
 function clubPreviews() {
-  const dc = draftCafe(), pu = posterUrl(dc, S.cafeId) || (location.origin + '/poster?cafe=' + S.cafeId), me = { name: 'Rahul', visits: 6, posterUrl: pu };
-  const o = { posterUrl: pu };
-  return { winback: clubMessage(dc, me, 'winback', o), second: clubMessage(dc, me, 'second', o), regular: clubMessage(dc, me, 'regular', o), poster: clubMessage(dc, me, 'poster', o), bill: billMessage(dc, SAMPLE_BILL, me) };
+  const dc = draftCafe(), pu = posterUrl(dc, S.cafeId) || '', me = { name: 'Rahul', visits: 6, posterUrl: pu };
+  return { winback: clubMessage(dc, me, 'winback', { posterUrl: pu }), offer: clubMessage(dc, me, 'offer', { posterUrl: pu }), bill: billMessage(dc, SAMPLE_BILL, me) };
 }
 function refreshClubPreviews() {
   if (!S.clubDraft) return;
   const P = clubPreviews();
   document.querySelectorAll('[data-prev]').forEach(el => { el.textContent = P[el.dataset.prev] || ''; });
 }
-function posterEditorHtml(D, P, chk, text) {
+function posterEditorHtml(D) {
   const has = S.cafe.settings.clubPoster;
   const box = has
     ? '<div class="poster-box"><img class="poster-prev" alt="Your poster" ' + (S.posterImg ? 'src="' + esc(S.posterImg) + '"' : '') + '><div class="poster-btns">' +
       '<label class="btn btn-soft poster-pick">Change poster<input type="file" id="poster-file" accept="image/*" hidden></label>' +
       '<button type="button" class="btn btn-soft" data-action="poster-remove">Remove</button></div></div>'
     : '<label class="poster-add"><b>' + (S.posterBusy ? 'Saving the poster\u2026' : '+ Add a poster') + '</b><span>Pick a picture from your phone or computer</span><input type="file" id="poster-file" accept="image/*" hidden></label>';
-  return '<section class="panel-lite"><h3><span class="stepno">5</span> Poster <span class="muted">(optional)</span></h3>' +
-    '<p class="msg-when">Send a poster for a new offer, a festival or an event. Customers tap the link and see it full screen. Send it from the Customers lists with <b>What to send: Poster</b>.</p>' + box +
-    '<label class="field"><span>Or paste a link to your poster</span><input class="input" name="clubPosterLink" data-key="cf-clubPosterLink" maxlength="300" inputmode="url" autocomplete="off" value="' + esc(D.clubPosterLink) + '" placeholder="https://..."><small>From Instagram, Google Drive, Canva or your website. A pasted link is used instead of an uploaded poster.</small></label>' +
-    '<div class="field"><span>Words that go with the poster</span>' + text('msgPoster', 'poster', 3) + '</div>' +
-    chk('msgReminderPoster', 'Also add the poster link to the "we miss you", "thanks" and "regulars" messages') + chk('msgBillPoster', 'Also add the poster link to the bill message') +
-    '<p class="note-label">What the customer gets</p><pre class="wa-preview" data-prev="poster">' + esc(P.poster) + '</pre></section>';
+  return '<div class="field"><span>Poster <span class="muted">(optional, goes with the offer)</span></span></div>' + box +
+    '<label class="field"><span>Or paste a link to your poster</span><input class="input" name="clubPosterLink" data-key="cf-clubPosterLink" maxlength="300" inputmode="url" autocomplete="off" value="' + esc(D.clubPosterLink) + '" placeholder="https://..."></label>';
 }
 // The uploaded poster is kept in its own small public record, so the poster page can show it to anyone with the link.
 async function loadPoster() {
@@ -718,7 +707,7 @@ async function uploadPoster(file) {
     const img = await processPoster(file);
     await setDoc(doc(db, 'cafes', S.cafeId, 'media', 'poster'), { img, at: serverTimestamp() });
     S.posterImg = img;
-    await writeCafe({ settings: Object.assign({}, S.cafe.settings, { clubPoster: true }) }, 'Poster saved. Customers can see it with the link.');
+    await writeCafe({ settings: Object.assign({}, S.cafe.settings, { clubPoster: true, offerStartedAt: Date.now() }) }, 'Poster saved. Customers can see it with the link.');
   } catch (e) {
     toast(e && e.message === 'big' ? 'That picture is too large to save. Try a smaller one.' : e && e.message === 'type' ? 'Pick a picture (JPG, PNG or WebP).' : 'Couldn\u2019t save the poster. Check your internet and try again.');
   }
@@ -731,58 +720,49 @@ async function removePoster() {
     await writeCafe({ settings: Object.assign({}, S.cafe.settings, { clubPoster: false }) }, 'Poster removed.');
   } catch (e) { toast('Couldn\u2019t remove the poster. Try again.'); }
 }
-function editorHtml() {
+function editorHtml(tab) {
   const D = S.clubDraft, P = clubPreviews();
   const sel = (name, opts, fmt) => '<select name="' + name + '" data-key="cf-' + name + '">' + opts.map(n => '<option value="' + n + '"' + (Number(D[name]) === n ? ' selected' : '') + '>' + fmt(n) + '</option>').join('') + '</select>';
-  const chk = (name, label) => '<label class="check"><input type="checkbox" name="' + name + '" data-key="cf-' + name + '"' + (D[name] ? ' checked' : '') + '><span>' + label + '</span></label>';
   const text = (name, def, rows) => '<textarea class="msg-text" name="' + name + '" data-key="cf-' + name + '" rows="' + (rows || 3) + '" maxlength="500">' + esc(D[name]) + '</textarea>' +
-    '<div class="tagchips" aria-label="Tap to add a detail">' + MSG_TAGS.map(([t, l]) => '<button type="button" class="tagchip" data-action="tag" data-t="' + esc(t) + '" data-for="' + name + '" title="' + esc(t) + '">+ ' + esc(l) + '</button>').join('') +
+    '<div class="tagchips" aria-label="Tap to add a detail">' + MSG_TAGS.filter(([t]) => !['{reward}', '{visits}', '{days}'].includes(t) || (tab === 'offer' && t === '{days}')).map(([t, l]) => '<button type="button" class="tagchip" data-action="tag" data-t="' + esc(t) + '" data-for="' + name + '" title="' + esc(t) + '">+ ' + esc(l) + '</button>').join('') +
     '<button type="button" class="tagchip reset" data-action="msg-reset" data-for="' + name + '" data-def="' + def + '">Use ready-made words</button></div>';
   const days = (n) => n === 1 ? '1 day' : n + ' days';
-  const card = (title, on, whenHtml, name, def, offerName, prev) => '<div class="msg-card"><div class="msg-head"><h4>' + title + '</h4>' + (on ? chk(on, 'On') : '') + '</div>' +
-    '<p class="msg-when">' + whenHtml + '</p>' + text(name, def, 3) + chk(offerName, 'Add my offer line') +
-    '<p class="note-label">What the customer gets</p><pre class="wa-preview" data-prev="' + prev + '">' + esc(P[prev]) + '</pre></div>';
-  return '<form id="club-form" class="club-form" novalidate>' +
-    '<p class="club-intro">Write what your customers receive. Tap a button like <b>+ Customer name</b> to add their details. The preview shows exactly what they get.</p>' +
-    '<section class="panel-lite"><h3><span class="stepno">1</span> Your offer</h3>' +
-    '<label class="field"><span>What do you give?</span><input class="input" name="clubOffer" data-key="cf-clubOffer" maxlength="80" value="' + esc(D.clubOffer) + '" placeholder="Like a free Masala Chai with any snack"><small>Leave empty to send no offer.</small></label>' +
-    '<label class="field"><span>Offer works for</span>' + sel('clubValidDays', [3, 5, 7, 10, 14, 30], days) + '</label>' +
-    '<div class="field"><span>How the offer line reads</span>' + text('msgOfferLine', 'offerLine', 2) + '</div></section>' +
-    '<section class="panel-lite"><h3><span class="stepno">2</span> Stamp card <span class="muted">(optional)</span></h3><div class="row">' +
-    '<label class="field"><span>A reward every</span>' + sel('clubRewardEvery', [0, 5, 8, 10, 12, 15], n => n === 0 ? 'No stamp card' : n + ' visits') + '</label>' +
-    '<label class="field"><span>Reward</span><input class="input" name="clubReward" data-key="cf-clubReward" maxlength="60" value="' + esc(D.clubReward) + '" placeholder="Like a free Cappuccino"></label></div>' +
-    '<small class="fine left">The bill message shows their progress, like "Visit 7 of 10".</small></section>' +
-    '<section class="panel-lite"><h3><span class="stepno">3</span> Messages to bring customers back</h3>' +
-    card('We miss you', 'clubWinbackOn', 'Send to customers who have not visited for ' + sel('clubWinbackDays', [7, 14, 21, 30, 45, 60], days) + '.', 'msgWinback', 'winback', 'msgWinbackOffer', 'winback') +
-    card('Thanks for coming', 'clubSecondOn', 'Send to a customer who came once, ' + sel('clubSecondDays', [1, 2, 3, 5, 7], days) + ' after their visit.', 'msgSecond', 'second', 'msgSecondOffer', 'second') +
-    card('Our regulars', 'clubRegularOn', 'Send to customers with ' + sel('clubRegularVisits', [3, 5, 8, 10], n => n + ' or more visits') + ' who have been away for ' + sel('clubRegularQuiet', [5, 7, 10, 14, 21], days) + '.', 'msgRegular', 'regular', 'msgRegularOffer', 'regular') + '</section>' +
-    '<section class="panel-lite"><h3><span class="stepno">4</span> The bill message</h3>' +
-    '<p class="msg-when">Sent with every WhatsApp bill. The items and total are added for you.</p>' +
-    '<div class="field"><span>Greeting at the top</span>' + text('msgBillTop', 'billTop', 2) + '</div>' +
-    '<div class="field"><span>Words at the end</span>' + text('msgBillEnd', 'billEnd', 2) + '</div>' + chk('msgBillOffer', 'Add my offer line') +
-    '<p class="note-label">What the customer gets</p><pre class="wa-preview" data-prev="bill">' + esc(P.bill) + '</pre></section>' +
-    posterEditorHtml(D, P, chk, text) +
-    '<section class="panel-lite"><h3><span class="stepno">6</span> Extras</h3>' + chk('msgContact', 'Add my address and phone number at the end') + chk('msgStop', 'Add "Reply STOP if you do not want these messages"') + '</section>' +
-    '<div class="save-bar"><button type="submit" class="btn-primary"' + (S.clubSaving ? ' disabled' : '') + '>' + (S.clubSaving ? 'Saving\u2026' : 'Save messages') + '</button></div></form>';
+  let fields = '';
+  if (tab === 'bill') {
+    fields = '<div class="field"><span>Greeting at the top</span>' + text('msgBillTop', 'billTop', 2) + '</div>' +
+      '<div class="field"><span>Words at the end</span>' + text('msgBillEnd', 'billEnd', 2) + '</div>' +
+      '<label class="check"><input type="checkbox" name="msgContact" data-key="cf-msgContact"' + (D.msgContact ? ' checked' : '') + '><span>Add my address and phone number at the end</span></label>' +
+      '<small class="fine left">The items, GST and total are added for you.</small>';
+  } else if (tab === 'winback') {
+    fields = '<label class="field"><span>Send to customers who have not come for</span>' + sel('clubWinbackDays', [7, 14, 21, 30, 45, 60], days) + '</label>' +
+      '<div class="field"><span>Message</span>' + text('msgWinback', 'winback', 3) + '</div>';
+  } else {
+    fields = '<label class="field"><span>What is the offer?</span><input class="input" name="clubOffer" data-key="cf-clubOffer" maxlength="80" value="' + esc(D.clubOffer) + '" placeholder="Like a free Masala Chai with any snack"></label>' +
+      '<label class="field"><span>Offer works for</span>' + sel('clubValidDays', [3, 5, 7, 10, 14, 30], days) + '</label>' +
+      '<div class="field"><span>Message</span>' + text('msgOffer', 'offer', 4) + '</div>' + posterEditorHtml(D);
+  }
+  return '<form id="club-form" class="club-form" novalidate data-tab="' + tab + '">' + fields +
+    '<p class="note-label">What the customer gets</p><pre class="wa-preview" data-prev="' + tab + '">' + esc(P[tab]) + '</pre>' +
+    '<div class="row-btns"><button type="submit" class="btn-primary inline"' + (S.clubSaving ? ' disabled' : '') + '>' + (S.clubSaving ? 'Saving\u2026' : 'Save') + '</button>' +
+    '<button type="button" class="btn-ghost" data-action="c-edit-toggle">Cancel</button></div></form>';
 }
 async function saveClub() {
-  const D = S.clubDraft; if (!D || S.clubSaving) return;
+  const D = S.clubDraft, tab = S.custSeg; if (!D || S.clubSaving) return;
   const T = (k, def, max) => { const v = String(D[k] || '').trim().slice(0, max); return v === def ? '' : v; };
-  const link = String(D.clubPosterLink || '').trim().slice(0, 300);
-  if (link && !/^https?:\/\/\S+$/i.test(link)) { toast('The poster link must start with https://'); return; }
-  const patch = {
-    clubOffer: String(D.clubOffer || '').trim().slice(0, 80), clubValidDays: D.clubValidDays, clubRewardEvery: D.clubRewardEvery, clubReward: String(D.clubReward || '').trim().slice(0, 60),
-    clubWinbackOn: !!D.clubWinbackOn, clubWinbackDays: D.clubWinbackDays, msgWinbackOffer: !!D.msgWinbackOffer,
-    clubSecondOn: !!D.clubSecondOn, clubSecondDays: D.clubSecondDays, msgSecondOffer: !!D.msgSecondOffer,
-    clubRegularOn: !!D.clubRegularOn, clubRegularVisits: D.clubRegularVisits, clubRegularQuiet: D.clubRegularQuiet, msgRegularOffer: !!D.msgRegularOffer,
-    msgBillOffer: !!D.msgBillOffer, msgContact: !!D.msgContact, msgStop: !!D.msgStop,
-    msgOfferLine: T('msgOfferLine', MSG_DEFAULT.offerLine, 300), msgBillTop: T('msgBillTop', MSG_DEFAULT.billTop, 300), msgBillEnd: T('msgBillEnd', MSG_DEFAULT.billEnd, 300),
-    msgWinback: T('msgWinback', MSG_DEFAULT.winback, 500), msgSecond: T('msgSecond', MSG_DEFAULT.second, 500), msgRegular: T('msgRegular', MSG_DEFAULT.regular, 500),
-    clubPosterLink: link, msgPoster: T('msgPoster', MSG_DEFAULT.poster, 300), msgReminderPoster: !!D.msgReminderPoster, msgBillPoster: !!D.msgBillPoster
-  };
+  const st = S.cafe.settings; let patch = {};
+  if (tab === 'bill') patch = { msgBillTop: T('msgBillTop', MSG_DEFAULT.billTop, 300), msgBillEnd: T('msgBillEnd', MSG_DEFAULT.billEnd, 300), msgContact: !!D.msgContact };
+  else if (tab === 'winback') patch = { clubWinbackDays: D.clubWinbackDays, msgWinback: T('msgWinback', MSG_DEFAULT.winback, 500) };
+  else if (tab === 'offer') {
+    const link = String(D.clubPosterLink || '').trim().slice(0, 300);
+    if (link && !/^https?:\/\/\S+$/i.test(link)) { toast('The poster link must start with https://'); return; }
+    patch = { clubOffer: String(D.clubOffer || '').trim().slice(0, 80), clubValidDays: D.clubValidDays, msgOffer: T('msgOffer', MSG_DEFAULT.offer, 500), clubPosterLink: link };
+    // A changed offer is a new offer: everybody becomes eligible to get it again.
+    if (patch.clubOffer !== st.clubOffer || patch.msgOffer !== st.msgOffer || patch.clubPosterLink !== st.clubPosterLink) patch.offerStartedAt = Date.now();
+  } else return;
   S.clubSaving = true; render();
-  try { await writeCafe({ settings: Object.assign({}, S.cafe.settings, patch) }, 'Messages saved.'); } catch (e) { /* writeCafe already told the user */ }
-  S.clubSaving = false; render();
+  let ok = true;
+  try { await writeCafe({ settings: Object.assign({}, S.cafe.settings, patch) }, 'Saved.'); } catch (e) { ok = false; }
+  S.clubSaving = false; if (ok) S.msgEdit = false; render();
 }
 function billOptsHtml() {
   const B = S.bill;
@@ -804,7 +784,7 @@ function normCust(id, d) {
   d = d || {};
   return { id, phone: String(d.phone || id).replace(/\D/g, ''), name: typeof d.name === 'string' ? d.name.slice(0, 30) : '', visits: Math.max(0, parseInt(d.visits, 10) || 0), spent: num(d.spent),
     firstVisit: d.firstVisit ? toMs(d.firstVisit) : 0, lastVisit: d.lastVisit ? toMs(d.lastVisit) : 0, lastBill: num(d.lastBill), offerCount: parseInt(d.offerCount, 10) || 0,
-    lastOfferAt: d.lastOfferAt ? toMs(d.lastOfferAt) : 0, optOut: d.optOut === true };
+    lastOfferAt: d.lastOfferAt ? toMs(d.lastOfferAt) : 0, visitMsgAt: d.visitMsgAt ? toMs(d.visitMsgAt) : 0, offerMsgAt: d.offerMsgAt ? toMs(d.offerMsgAt) : 0, optOut: d.optOut === true };
 }
 function syncCustomers() {
   if (S.cafe && S.cafe.whatsapp) {
@@ -814,31 +794,26 @@ function syncCustomers() {
     }, () => { S.customers = []; render(); });
   } else if (custUnsub) { stopCustomers(); S.customers = null; }
 }
-// Which list a customer belongs on right now ('' = none): not back for a while, came only once, or a regular.
-function custSegOf(c, now) {
-  if (c.optOut || !c.lastVisit) return '';
-  const st = S.cafe.settings, away = (now - c.lastVisit) / DAY_MS, sinceMsg = c.lastOfferAt ? (now - c.lastOfferAt) / DAY_MS : Infinity;
-  if (st.clubWinbackOn && away >= st.clubWinbackDays && sinceMsg >= st.clubWinbackDays) return 'winback';
-  if (st.clubSecondOn && c.visits === 1 && away >= st.clubSecondDays && away < st.clubWinbackDays && !c.lastOfferAt) return 'second';
-  if (st.clubRegularOn && c.visits >= st.clubRegularVisits && away >= st.clubRegularQuiet && away < st.clubWinbackDays && sinceMsg >= 30) return 'regular';
-  return '';
-}
+// Who is waiting for a message. 'winback' = not seen for the days the owner chose; 'offer' = has not had the current offer yet.
 function custQueue(seg) {
   if (!S.cafe || !S.cafe.whatsapp || !S.customers) return [];
-  const now = Date.now();
-  return S.customers.filter(c => { const g = custSegOf(c, now); return seg ? g === seg : !!g; }).sort((a, b) => b.spent - a.spent);
+  const st = S.cafe.settings, now = Date.now(), live = S.customers.filter(c => !c.optOut && c.lastVisit);
+  let rows;
+  if (seg === 'offer') rows = (st.clubOffer || posterUrl(S.cafe, S.cafeId)) ? live.filter(c => c.offerMsgAt < (st.offerStartedAt || 1)) : [];
+  else rows = live.filter(c => (now - c.lastVisit) / DAY_MS >= st.clubWinbackDays && (!c.visitMsgAt || (now - c.visitMsgAt) / DAY_MS >= st.clubWinbackDays));
+  return rows.sort((a, b) => b.spent - a.spent);
 }
 function custUpdate(c, patch, okMsg) {
   updateDoc(doc(db, 'cafes', S.cafeId, 'customers', c.id), patch).then(() => { if (okMsg) toast(okMsg); }).catch(() => toast('That didn\u2019t save. Check your internet and try again.'));
 }
+const stampField = (kind) => (kind === 'offer' ? 'offerMsgAt' : 'visitMsgAt');
 // Open WhatsApp with the message ready, then note that this customer was messaged so they leave the list.
 function sendClubMessage(c, kind) {
   const pu = posterUrl(S.cafe, S.cafeId);
-  if (kind === 'poster' && !pu) { toast('Add a poster first: Customers, then Messages.'); return; }
   const w = window.open(waLink(c.phone, clubMessage(S.cafe, c, kind, { posterUrl: pu })), '_blank');
   if (!w) { toast('Your browser blocked WhatsApp. Allow pop-ups for this site, then tap again.'); return; }
   try { w.opener = null; } catch (e) {}
-  custUpdate(c, { offerCount: c.offerCount + 1, lastOfferAt: serverTimestamp(), lastOfferKind: kind });
+  custUpdate(c, { offerCount: c.offerCount + 1, lastOfferAt: serverTimestamp(), lastOfferKind: kind === 'offer' ? 'offer' : 'winback', [stampField(kind)]: serverTimestamp() });
 }
 // After a bill message is sent: keep the name, or save the customer if the phone was typed afterwards from the Bills tab.
 async function waRemember(d) {
@@ -887,44 +862,46 @@ function custRowHtml(c, kind, queued) {
     (queued ? '<button type="button" class="mini" data-action="c-skip" data-id="' + id + '">Skip</button>' : '') +
     '<button type="button" class="mini" data-action="c-opt" data-id="' + id + '" aria-label="' + (c.optOut ? 'Allow messages to this customer' : 'Never message this customer') + '">' + (c.optOut ? 'Unmute' : 'Mute') + '</button></span></li>';
 }
+function billListHtml() {
+  const seen = new Set(), all = S.bills.concat(S.dayBills || []).filter(b => !b.void && !seen.has(b.id) && seen.add(b.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
+  if (!all.length) return '<p class="empty">No bills yet. When you save a bill you can send it on WhatsApp here.</p>';
+  return '<ul class="bill-rows">' + all.map(b => '<li><span class="br-main"><b>Bill #' + b.billNo + (b.label ? ', ' + esc(b.label) : '') + '</b><span class="muted">' + fmtTime(b.createdAt) + (b.phone ? ', ' + esc(phoneShow(b.phone)) : ', no phone yet') + '</span></span>' +
+    '<span class="br-amt">' + rupee(b.total) + '</span><button type="button" class="btn-wa sm" data-action="wa-bill" data-id="' + esc(b.id) + '">Send</button></li>').join('') + '</ul>';
+}
 function customersView() {
   const st = S.cafe.settings, list = S.customers, seg = S.custSeg;
   if (!list) return '<div class="wrap page"><div class="sec-head"><h2>Customers</h2></div><p class="empty">Loading\u2026</p></div>';
-  const q = { winback: custQueue('winback'), second: custQueue('second'), regular: custQueue('regular') };
-  const waiting = q.winback.length + q.second.length + q.regular.length, returning = list.filter(c => c.visits >= 2).length;
-  const SEGS = [['winback', 'Come back', q.winback.length], ['second', 'Second visit', q.second.length], ['regular', 'Regulars', q.regular.length], ['all', 'All', list.length], ['edit', '\u270E Messages', null]];
-  const cards = '<div class="rep-grid club-stats"><div class="rep-card big"><span class="stat-label">Customers saved</span><span class="stat-num">' + list.length + '</span><span class="stat-label">' +
-    (list.length ? Math.round(returning / list.length * 100) + '% came back at least once' : 'Type a phone number when billing to start your list') + '</span></div>' +
-    '<div class="rep-card"><span class="stat-label">Waiting for a message</span><span class="stat-num">' + waiting + '</span></div>' +
-    '<div class="rep-card"><span class="stat-label">Messages sent</span><span class="stat-num">' + list.reduce((a, c) => a + c.offerCount, 0) + '</span></div></div>';
-  const tabs = '<div class="chips seg-tabs">' + SEGS.map(([k, l, n]) => '<button type="button" class="chip" data-action="c-seg" data-s="' + k + '" aria-pressed="' + (seg === k) + '">' + l + (n === null ? '' : ' <b>' + n + '</b>') + '</button>').join('') + '</div>';
-  if (seg === 'edit') {
-    if (!S.clubDraft) S.clubDraft = clubDraftInit();
-    return '<div class="wrap page"><div class="sec-head"><h2>Customers</h2></div><div class="sales-main">' + tabs + editorHtml() + '</div></div>';
-  }
-  const info = {
-    winback: 'Not seen for ' + st.clubWinbackDays + '+ days. Best customers first.',
-    second: 'Came once, 2+ days ago. A thank-you now makes them a regular.',
-    regular: 'Came 5+ times. A thank-you keeps them loyal.', all: 'Everyone you have saved.'
-  }[seg];
-  let body;
+  const q = { winback: custQueue('winback'), offer: custQueue('offer') };
+  const cnt = { bill: null, winback: q.winback.length, offer: q.offer.length };
+  const tabs = '<div class="msg-pick" role="group" aria-label="Choose a message">' + MSG_TABS.map(([k, n, l]) => '<button type="button" class="msg-opt" data-action="c-seg" data-s="' + k + '" aria-pressed="' + (seg === k) + '"><i>' + n + '</i><b>' + l + '</b>' +
+    (cnt[k] ? '<span class="msg-n">' + cnt[k] + ' waiting</span>' : '') + '</button>').join('') + '</div>';
+  const head = '<div class="sec-head"><h2>Customers</h2><span class="muted">' + plural(list.length, 'customer') + ' saved</span></div>';
   if (seg === 'all') {
     const s2 = S.custSearch.trim().toLowerCase(), now = Date.now();
     const rows = list.filter(c => !s2 || (c.name + ' ' + c.phone).toLowerCase().includes(s2)).slice(0, 200);
-    body = '<div class="all-tools"><input class="input" id="c-search" data-key="c-search" placeholder="Search name or phone" value="' + esc(S.custSearch) + '"><button type="button" class="btn btn-soft" data-action="c-export">Download list</button></div>' +
-      (rows.length ? '<ul class="bill-rows">' + rows.map(c => custRowHtml(c, c.visits === 1 ? 'second' : (now - c.lastVisit) / DAY_MS >= st.clubWinbackDays ? 'winback' : 'regular', false)).join('') + '</ul>' : '<p class="empty">No customers found.</p>');
-  } else {
-    const rows = q[seg];
-    body = (rows.length ? '<button type="button" class="btn-wa big" data-action="c-next">Send to next customer (' + rows.length + ' waiting)</button>' : '') +
-      (rows.length ? '<ul class="bill-rows">' + rows.map(c => custRowHtml(c, seg, true)).join('') + '</ul>' : '<p class="empty">Nobody to message here right now. This list fills itself as customers stay away.</p>');
+    return '<div class="wrap page">' + head + '<div class="sales-main">' + tabs + '<h3 class="form-sub">All customers</h3><div class="all-tools"><input class="input" id="c-search" data-key="c-search" placeholder="Search name or phone" value="' + esc(S.custSearch) + '"><button type="button" class="btn btn-soft" data-action="c-export">Download list</button></div>' +
+      (rows.length ? '<ul class="bill-rows">' + rows.map(c => custRowHtml(c, (now - c.lastVisit) / DAY_MS >= st.clubWinbackDays ? 'winback' : 'offer', false)).join('') + '</ul>' : '<p class="empty">No customers found.</p>') + '</div></div>';
   }
-  const pu = posterUrl(S.cafe, S.cafeId), poster = S.custSend === 'poster';
-  const preview = seg === 'all' ? '' : '<details class="wa-tip"><summary>See the message customers get</summary><pre class="wa-preview">' + esc(clubMessage(S.cafe, { name: 'Rahul' }, poster ? 'poster' : seg, { posterUrl: pu || (location.origin + '/poster?cafe=' + S.cafeId) })) + '</pre></details>';
-  const mode = '<div class="send-mode"><span>What to send</span><div class="chips"><button type="button" class="chip" data-action="c-mode" data-m="reminder" aria-pressed="' + !poster + '">Reminder</button>' +
-    '<button type="button" class="chip" data-action="c-mode" data-m="poster" aria-pressed="' + poster + '">Poster</button></div></div>' +
-    (poster && !pu ? '<p class="club-warn">No poster yet. <button type="button" class="linkbtn" data-action="c-seg" data-s="edit">Add one in Messages</button></p>' : '');
-  const noOffer = st.clubOffer ? '' : '<p class="club-warn">No offer is set yet, so messages only say hello. <button type="button" class="linkbtn" data-action="c-seg" data-s="edit">Add an offer in Messages</button></p>';
-  return '<div class="wrap page"><div class="sec-head"><h2>Customers</h2></div><div class="sales-main">' + cards + noOffer + tabs + mode + '<p class="muted" style="margin:6px 2px 12px">' + info + '</p>' + body + preview + '</div></div>';
+  const kind = seg === 'offer' ? 'offer' : 'winback', pu = posterUrl(S.cafe, S.cafeId);
+  const intro = { bill: 'Sent to a customer after they pay. Items and total are added for you.', winback: 'For customers who have not come for ' + st.clubWinbackDays + ' days. Best customers first.',
+    offer: 'Your current offer. Each customer gets it once. Change the offer and everyone can get the new one.' }[seg];
+  const prevText = seg === 'bill' ? billMessage(S.cafe, SAMPLE_BILL, { name: 'Rahul', visits: 3, posterUrl: pu }) : clubMessage(S.cafe, { name: 'Rahul' }, kind, { posterUrl: pu });
+  let top;
+  if (S.msgEdit) { if (!S.clubDraft) S.clubDraft = clubDraftInit(); top = '<section class="panel-lite msg-box"><h3>Change the ' + MSG_TABS.find(t => t[0] === seg)[2].toLowerCase() + '</h3>' + editorHtml(seg) + '</section>'; }
+  else top = '<section class="panel-lite msg-box"><p class="msg-when">' + intro + '</p><p class="note-label">This is the message that is sent</p><pre class="wa-preview">' + esc(prevText) + '</pre>' +
+    '<button type="button" class="btn btn-soft" data-action="c-edit-toggle">\u270E Change the words</button></section>';
+  let body = '';
+  if (!S.msgEdit) {
+    if (seg === 'bill') body = '<h3 class="form-sub">Send a bill</h3><p class="fine left">When you save a bill with <b>WhatsApp bill</b> chosen, this message opens by itself. You can also send an old bill here.</p>' + billListHtml();
+    else {
+      const rows = q[kind];
+      const noOffer = kind === 'offer' && !st.clubOffer && !pu ? '<p class="club-warn">Write your offer first. Tap <b>Change the words</b>.</p>' : '';
+      body = '<h3 class="form-sub">Who gets it</h3>' + noOffer + (rows.length ? '<button type="button" class="btn-wa big" data-action="c-next">Send to next customer (' + rows.length + ' waiting)</button>' : '') +
+        (rows.length ? '<ul class="bill-rows">' + rows.map(c => custRowHtml(c, kind, true)).join('') + '</ul>' : (noOffer ? '' : '<p class="empty">Nobody is waiting for this message right now.</p>'));
+    }
+  }
+  return '<div class="wrap page">' + head + '<div class="sales-main">' + tabs + top + body +
+    '<p class="fine left" style="margin-top:18px"><button type="button" class="linkbtn" data-action="c-seg" data-s="all">See all customers and download the list</button></p></div></div>';
 }
 
 /* ---------- Purchases view: what the cafe spends, and the real profit ---------- */
@@ -1069,7 +1046,7 @@ function settingsView() {
     (c.leaderboard ? '<h3 class="form-sub">Leaderboard and prize</h3>' +
     '<div class="row"><label class="field"><span>Prize for the #1 player</span><input class="input" name="prize" maxlength="60" value="' + esc(st.prize) + '" placeholder="Like Free masala tea"><small>Customers see it in the games. Leave empty for no prize.</small></label>' +
     '<label class="field"><span>Leaderboard starts fresh</span><select name="lbPeriod"><option value="day"' + (st.lbPeriod !== 'week' ? ' selected' : '') + '>Every day, at closing time</option><option value="week"' + (st.lbPeriod === 'week' ? ' selected' : '') + '>Every week, on Monday</option></select><small>Whoever is #1 when it starts fresh wins the prize.</small></label></div>' : '') +
-    (c.whatsapp ? '<h3 class="form-sub">Customer club (WhatsApp)</h3><p class="fine left" style="margin:-2px 2px 10px">Your offer, stamp card and the words of every customer message are in Customers, then Messages.</p><button type="button" class="btn btn-soft" data-action="c-edit" style="margin-bottom:14px">Open Messages</button>' : '') +
+    (c.whatsapp ? '<h3 class="form-sub">Customer club (WhatsApp)</h3><p class="fine left" style="margin:-2px 2px 10px">The three WhatsApp messages (bill, visit again, offer) are in the Customers tab.</p><button type="button" class="btn btn-soft" data-action="c-edit" style="margin-bottom:14px">Open the messages</button>' : '') +
     '<div class="row-btns"><button class="btn-primary inline" type="submit"' + (S.savingSettings ? ' disabled' : '') + '>' + (S.savingSettings ? 'Saving\u2026' : 'Save') + '</button><button type="button" class="btn-ghost" data-action="test-print">Print a test bill</button></div>' +
     '<p class="fine left">Printing: pick your bill printer, set Margins to None, and turn off Headers and footers. The browser remembers it.</p></form>' +
     (c.leaderboard ? lbPanelHtml() : '') +
@@ -1333,7 +1310,7 @@ async function sendDraft() {
   };
   const backup = JSON.parse(JSON.stringify(d));
   S.drafts[key] = { items: [], note: '', name: d.name }; render();
-  try { const oref = await addDoc(collection(db, 'cafes', S.cafeId, 'orders'), data); pushOrder(S.cafeId, oref.id); toast('Sent to the kitchen.'); }
+  try { await addDoc(collection(db, 'cafes', S.cafeId, 'orders'), data); toast('Sent to the kitchen.'); }
   catch (e) { S.drafts[key] = backup; render(); toast('That didn\u2019t send. Check your internet and try again.'); }
 }
 function openBill(orderIds, label) {
@@ -1395,7 +1372,7 @@ async function saveBill(print, quick) {
         custVisits = (old ? parseInt(old.visits, 10) || 0 : 0) + 1; custName = cname || (old && typeof old.name === 'string' ? old.name : '');
         tx.set(custRef, { phone, name: custName.slice(0, 30), visits: custVisits, spent: Math.round(((old ? num(old.spent) : 0) + b.total) * 100) / 100,
           firstVisit: old && old.firstVisit ? old.firstVisit : serverTimestamp(), lastVisit: serverTimestamp(), lastBill: b.total,
-          offerCount: old ? parseInt(old.offerCount, 10) || 0 : 0, lastOfferAt: old && old.lastOfferAt ? old.lastOfferAt : 0, optOut: !!(old && old.optOut === true) });
+          offerCount: old ? parseInt(old.offerCount, 10) || 0 : 0, lastOfferAt: old && old.lastOfferAt ? old.lastOfferAt : 0, optOut: !!(old && old.optOut === true) }, { merge: true });
       }
       const [dk, delta] = summaryDelta(Object.assign({}, data, { createdAt: Date.now() }), 1);
       tx.set(dayRef(dk), delta, { merge: true });
@@ -1587,7 +1564,7 @@ document.addEventListener('click', async e => {
     }
     case 'req-toggle': S.reqAll = !S.reqAll; render(); break;
     case 'bill-opt': { const k = t.dataset.o === 'wa' ? 'wa' : 'paper'; S.bill[k] = !S.bill[k]; ls.set(k === 'wa' ? 'yuno:billWa' : 'yuno:billPaper', S.bill[k]); if (S.dialog && S.dialog.type === 'bill') renderDialog(); else render(); break; }
-    case 'c-edit': S.view = 'customers'; S.custSeg = 'edit'; S.clubDraft = clubDraftInit(); loadPoster(); render(); window.scrollTo(0, 0); break;
+    case 'c-edit': S.view = 'customers'; S.custSeg = 'winback'; S.msgEdit = false; render(); window.scrollTo(0, 0); break;
     case 'tag': {
       const f = $('#club-form'), ta = f && f.elements[t.dataset.for]; if (!ta || !S.clubDraft) break;
       const a0 = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b0 = ta.selectionEnd == null ? a0 : ta.selectionEnd;
@@ -1599,23 +1576,22 @@ document.addEventListener('click', async e => {
       const f = $('#club-form'), ta = f && f.elements[t.dataset.for]; if (!ta || !S.clubDraft) break;
       ta.value = MSG_DEFAULT[t.dataset.def] || ''; S.clubDraft[ta.name] = ta.value; refreshClubPreviews(); break;
     }
-    case 'c-seg': S.custSeg = t.dataset.s; if (S.custSeg === 'edit') { S.clubDraft = clubDraftInit(); loadPoster(); } render(); break;
+    case 'c-seg': S.custSeg = t.dataset.s; S.msgEdit = false; S.clubDraft = null; render(); break;
+    case 'c-edit-toggle': S.msgEdit = !S.msgEdit; S.clubDraft = S.msgEdit ? clubDraftInit() : null; if (S.msgEdit) loadPoster(); render(); break;
     case 'c-export': exportCustomers(); break;
-    case 'c-mode': S.custSend = t.dataset.m === 'poster' ? 'poster' : 'reminder'; render(); break;
     case 'poster-remove': removePoster(); break;
     case 'c-send': case 'c-next': {
       const c = a === 'c-next' ? custQueue(S.custSeg)[0] : (S.customers || []).find(x => x.id === id); if (!c) break;
-      sendClubMessage(c, S.custSend === 'poster' ? 'poster' : a === 'c-next' ? S.custSeg : (t.dataset.k || 'winback'));
+      sendClubMessage(c, a === 'c-next' ? (S.custSeg === 'offer' ? 'offer' : 'winback') : (t.dataset.k === 'offer' ? 'offer' : 'winback'));
       break;
     }
-    case 'c-skip': { const c = (S.customers || []).find(x => x.id === id); if (c) custUpdate(c, { lastOfferAt: serverTimestamp() }, 'Skipped. They\u2019ll come back to this list after ' + S.cafe.settings.clubWinbackDays + ' days.'); break; }
+    case 'c-skip': { const c = (S.customers || []).find(x => x.id === id); if (c) custUpdate(c, { [stampField(S.custSeg === 'offer' ? 'offer' : 'winback')]: serverTimestamp() }, S.custSeg === 'offer' ? 'Skipped. They won\u2019t get this offer.' : 'Skipped. They\u2019ll come back to this list after ' + S.cafe.settings.clubWinbackDays + ' days.'); break; }
     case 'c-opt': { const c = (S.customers || []).find(x => x.id === id); if (c) custUpdate(c, { optOut: !c.optOut }, c.optOut ? 'They\u2019ll get messages again.' : 'Marked as do not message.'); break; }
     case 'wa-bill': { const b = S.bills.concat(S.dayBills || []).find(x => x.id === id); if (b) openDialog({ type: 'wa', bill: b, phone: b.phone ? phoneShow(b.phone) : '', name: b.cname || '', visits: 0, fromBills: true }); break; }
     case 'wa-sent': { const dd = S.dialog; if (dd && dd.type === 'wa') waRemember(dd); setTimeout(() => { if (S.dialog && S.dialog.type === 'wa') closeDialog(); }, 400); break; }
     case 'close': closeDialog(); break;
     case 'close-bg': if (e.target === t) closeDialog(); break;
-    case 'push': push.toggle(); break;
-    case 'signout': await push.release(); await signOut(auth); toast('Signed out.'); break;
+    case 'signout': await signOut(auth); toast('Signed out.'); break;
     case 'forgot': {
       const f = $('#login-form'); const email = f ? f.email.value.trim() : '';
       if (!email) { S.loginErr = 'Type your email above, then tap \u201CForgot password?\u201D again.'; S.loginRerender = true; render(); break; }

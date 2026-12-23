@@ -16,7 +16,7 @@ service cloud.firestore {
       return isAdmin() ||
         (signedIn() && exists(/databases/$(database)/documents/cafes/$(cafeId)/staff/$(request.auth.uid)));
     }
-    // A waiter login. It can take table orders, mark food served and collect payment. Nothing else.
+    // A waiter login. It can take table orders and mark food served. It can't take payment or see sales. Nothing else.
     function isWaiter(cafeId) {
       return signedIn() &&
         exists(/databases/$(database)/documents/cafes/$(cafeId)/waiters/$(request.auth.uid));
@@ -70,7 +70,7 @@ service cloud.firestore {
     function validCustomer(phone) {
       let d = request.resource.data;
       return phone.matches('^[0-9]{11,15}$')
-        && d.keys().hasOnly(['phone', 'name', 'visits', 'spent', 'firstVisit', 'lastVisit', 'lastBill', 'offerCount', 'lastOfferAt', 'lastOfferKind', 'optOut'])
+        && d.keys().hasOnly(['phone', 'name', 'visits', 'spent', 'firstVisit', 'lastVisit', 'lastBill', 'offerCount', 'lastOfferAt', 'lastOfferKind', 'visitMsgAt', 'offerMsgAt', 'optOut'])
         && d.keys().hasAll(['phone', 'visits', 'spent', 'firstVisit', 'lastVisit'])
         && d.phone == phone
         && (!('name' in d) || (d.name is string && d.name.size() <= 30))
@@ -101,10 +101,13 @@ service cloud.firestore {
     function validWaiterOrder(cafeId) {
       let d = request.resource.data;
       let c = cafe(cafeId);
-      return d.keys().hasOnly(['table', 'items', 'note', 'total', 'status', 'createdAt', 'source', 'waiterUid', 'waiterName'])
+      return d.keys().hasOnly(['table', 'items', 'note', 'total', 'status', 'createdAt', 'source', 'waiterUid', 'waiterName', 'acceptedAt', 'prepMins'])
         && d.keys().hasAll(['table', 'items', 'total', 'status', 'createdAt', 'source', 'waiterUid'])
         && d.source == 'waiter' && d.waiterUid == request.auth.uid
-        && d.status == 'new'
+        // Normally a waiter order waits to be accepted. If the owner switched on "waiter orders go straight to the kitchen", it starts as preparing.
+        && (d.status == 'new' && !('acceptedAt' in d) && !('prepMins' in d)
+            || (c.get('waiterDirect', false) == true && d.status == 'preparing' && d.acceptedAt == request.time
+                && d.prepMins is int && d.prepMins >= 1 && d.prepMins <= 180))
         && d.table is int && d.table >= 1 && d.table <= c.tables
         && d.items is list && d.items.size() >= 1 && d.items.size() <= 30
         && d.total is number && d.total >= 0 && d.total <= 100000
@@ -121,27 +124,11 @@ service cloud.firestore {
       return
         // Food was served.
         (changed.hasOnly(['status', 'updatedAt']) && a.status == 'ready' && b.status == 'served')
-        // Payment taken: link the bill (only once).
-        || (changed.hasOnly(['billId', 'updatedAt']) && !('billId' in a) && b.billId is string)
         // Cancel an order this waiter sent, before the kitchen or counter accepts it.
         || (changed.hasOnly(['status', 'cancelledBy', 'cancelReason', 'updatedAt'])
             && a.status == 'new' && a.get('waiterUid', '') == request.auth.uid
             && b.status == 'cancelled' && b.cancelledBy == 'waiter'
             && b.cancelReason is string && b.cancelReason.size() <= 120);
-    }
-
-    // A bill saved by a waiter when taking payment. No discounts, and it can't be a voided bill.
-    function validWaiterBill() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['billNo', 'label', 'name', 'type', 'tables', 'orderIds', 'lines', 'subtotal', 'discount', 'gstPct', 'gst', 'roundOff', 'total', 'pay', 'void', 'createdAt', 'by', 'phone', 'cname'])
-        && d.keys().hasAll(['billNo', 'orderIds', 'lines', 'discount', 'total', 'pay', 'void', 'createdAt', 'by'])
-        && d.by == request.auth.uid && d.void == false && d.discount == 0
-        && d.pay in ['cash', 'upi', 'card']
-        && d.billNo is int && d.billNo >= 1
-        && d.total is number && d.total >= 0 && d.total <= 1000000
-        && d.orderIds is list && d.orderIds.size() >= 1 && d.orderIds.size() <= 60
-        && d.lines is list && d.lines.size() >= 1 && d.lines.size() <= 60
-        && d.createdAt == request.time;
     }
 
     // Only the admin can read this. The admin page uses it to check who is signed in.
@@ -213,9 +200,6 @@ service cloud.firestore {
       // Daily sales totals, kept up to date as bills are saved, so the calendar reads ~30 small records.
       match /days/{day} {
         allow read, write: if isStaff(cafeId);
-        // A waiter's payment adds to the day's totals. Waiters can't read the totals back.
-        allow create, update: if isWaiter(cafeId)
-          && request.resource.data.keys().hasOnly(['month', 'total', 'count', 'gst', 'discount', 'voided', 'pay', 'hours', 'items']);
       }
       // Food photos: everyone can see them, only staff can change them.
       match /media/{docId} {
@@ -245,20 +229,13 @@ service cloud.firestore {
       // Bills and the bill number counter: staff only.
       match /bills/{billId} {
         allow read, create, update: if isStaff(cafeId);
-        // A waiter can save a bill when taking payment, but can't read, change or void bills.
-        allow create: if isWaiter(cafeId) && validWaiterBill();
         // Only the admin can delete bills, when deleting a whole cafe.
         allow delete: if isAdmin();
       }
-      // Customers for the WhatsApp club. Only staff can list them. Waiters can only add a visit when taking payment.
+      // Customers for the WhatsApp club: staff only. Waiters have no access.
       match /customers/{phone} {
         allow read, delete: if isStaff(cafeId);
         allow create, update: if isStaff(cafeId) && validCustomer(phone);
-        allow get: if isWaiter(cafeId);
-        allow create: if isWaiter(cafeId) && validCustomer(phone) && request.resource.data.visits == 1;
-        allow update: if isWaiter(cafeId) && validCustomer(phone)
-          && request.resource.data.visits == resource.data.visits + 1
-          && request.resource.data.spent >= resource.data.spent;
       }
       // Purchases (what the cafe spends): staff only. Waiters can't see or add them.
       match /expenses/{expenseId} {
@@ -267,13 +244,6 @@ service cloud.firestore {
       }
       match /meta/{docId} {
         allow read, write: if isStaff(cafeId);
-        // A waiter can only read the bill number counter and raise it by one when saving a bill.
-        allow get: if isWaiter(cafeId) && docId == 'counters';
-        allow create: if isWaiter(cafeId) && docId == 'counters'
-          && request.resource.data.keys().hasOnly(['billNo']) && request.resource.data.billNo == 1;
-        allow update: if isWaiter(cafeId) && docId == 'counters'
-          && request.resource.data.keys().hasOnly(['billNo'])
-          && request.resource.data.billNo == resource.data.billNo + 1;
       }
 
       match /calls/{callId} {

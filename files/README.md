@@ -8,7 +8,7 @@ and the cafe gets the order on the counter screen.
 - `/<cafe>?table=3`  Short version of the same link (needs `_redirects` on Netlify)
 - `/counter`         Counter screen for cafe staff (login needed): orders, menu, QR codes, settings
 - `/kitchen`         Kitchen screen (staff login): accept, cook and mark orders ready
-- `/waiter`          Waiter screen (waiter login): take table orders, follow them, collect payment
+- `/waiter`          Waiter screen (waiter login): take table orders and follow them (no payment)
 - `/admin`           Your admin page (only your admin login): create cafes, staff logins and waiter logins
 - `/`                YUNO landing page with a live-demo QR code and WhatsApp buttons
 
@@ -24,8 +24,6 @@ and the cafe gets the order on the counter screen.
 - `firestore.rules`   Security rules to paste into Firebase
 - `_redirects`        Makes `/cornercup` open the menu page on Netlify
 - `vercel.json`       Page addresses for Vercel hosting (/admin, /counter, /kitchen, /waiter, /<cafe>)
-- `api/`              Alert server (runs on Vercel): `register.js`, `notify.js`, `health.js`
-- `push.js`, `push-send.js`, `firebase-messaging-sw.js`  Phone alerts (see START-HERE-ALERTS.md)
 
 ## Setup (in order)
 1. Firebase > Authentication > Users > Add user: your own admin email + password. Copy your User UID.
@@ -140,7 +138,7 @@ switch. Off hides every game, the leaderboard and the prize from that cafe's men
 Cafe staff can't change it. Cafes are on by default.
 
 ## Which version is live?
-Open `yoursite/version.txt`. If it says **YUNO v4.1**, the newest files are being served. If it is a 404, they are not.
+Open `yoursite/version.txt`. If it says **YUNO v4**, the newest files are being served. If it is a 404, they are not.
 The customer dish helper no longer has the "Tap and ask out loud" microphone button. Customers tap a question instead.
 
 ## Messages, poster and the bill choice (latest)
@@ -221,8 +219,10 @@ void bills, take parcel or counter orders, or accept and reject orders.
 A login can be both a staff login and a waiter login. Removing a waiter on the admin page stops that login
 opening the waiter screen straight away.
 
-## Phone alerts (added November 2026)
-Kitchen, counter and waiters get a notification on their phone even when it is locked or YUNO is minimized.
-Setup takes about 10 minutes: follow **START-HERE-ALERTS.md**. In short: paste the Firebase Web Push key into `push.js`,
-add the `FIREBASE_SERVICE_ACCOUNT` environment variable in Vercel, redeploy, then tap **Alerts** on each phone.
-No new Firestore rules are needed. Check the server any time at `yoursite/api/health`.
+
+## Version 5 changes (December 2026)
+- **Background colour per cafe:** admin page > the cafe's card > *Logo and colours* > *Background colour*. Pick a ready colour or any colour. It paints the customer menu, counter, kitchen, waiter screen and poster of that cafe only. *YUNO normal* switches it off.
+- **Reset sales:** admin page > the cafe's card > *Reset sales*. Clears bills, daily totals and bill numbers (and finished orders). Optional: purchases, customer list. Menu, tables, logins and settings stay. Open orders stay. You type the cafe's web name to confirm.
+- **Waiter screen is order taking only:** no bill, no payment buttons, no phone box. The counter collects payment. Optional admin switch *Waiter orders go straight to the kitchen* skips the accept step.
+- **Three WhatsApp messages** (Customers tab): 1 Bill message, 2 Visit again, 3 Offer. Each shows exactly what is sent, with *Change the words*. Visit again goes to customers away for the days you pick; Offer goes once to every customer (change the offer and everyone can get it again); an optional poster goes with the offer. WhatsApp is still tap-to-send.
+- **Publish `firestore.rules` again in Firebase** (waiter permissions were reduced; new customer fields added).

@@ -1,11 +1,11 @@
 // YUNO admin: only you (the YUNO owner) can use this page.
 // Create a cafe, then give its staff a login for the counter screen and its waiters a login for the waiter screen.
 import {
-  db, auth, firebaseConfig, initializeApp, getAuth, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, getDocs, query, limit,
+  db, auth, firebaseConfig, initializeApp, getAuth, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, onSnapshot, getDocs, query, where, limit,
   serverTimestamp, writeBatch, arrayUnion, arrayRemove, onAuthStateChanged, signInWithEmailAndPassword,
   signOut, createUserWithEmailAndPassword, sendPasswordResetEmail
 } from './fb.js';
-import { $, esc, toast, slugify, slugProblem, SAMPLE_MENU, BRAND_SVG, cleanCafe, THEMES, FESTS, applyBrand, processLogo, loginError } from './common.js';
+import { $, esc, toast, slugify, slugProblem, SAMPLE_MENU, BRAND_SVG, cleanCafe, THEMES, FESTS, BGS, applyBrand, processLogo, loginError } from './common.js';
 
 // A second, separate Firebase connection used only to create staff logins,
 // so creating one doesn't sign you out of this page.
@@ -69,7 +69,7 @@ function cardSkeleton(slug) {
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/kitchen?cafe=' + s + '">Kitchen screen</a>' +
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/waiter?cafe=' + s + '">Waiter screen</a>' +
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/counter?cafe=' + s + '&view=settings">QR codes</a></div>' +
-    '<div class="feat-row fr-games"></div><div class="feat-row fr-lb"></div><div class="feat-row fr-wa"></div>' +
+    '<div class="feat-row fr-games"></div><div class="feat-row fr-lb"></div><div class="feat-row fr-wa"></div><div class="feat-row fr-wd"></div>' +
     '<p class="muted" style="font-size:14px;font-weight:600;margin-top:6px">Staff logins</p><ul class="staff-list"></ul>' +
     '<form class="add-staff" data-slug="' + s + '" novalidate><div class="row">' +
     '<label class="field"><span>Staff email</span><input class="input" type="email" name="email" autocomplete="off" placeholder="owner@cafe.com"></label>' +
@@ -81,7 +81,7 @@ function cardSkeleton(slug) {
     '<label class="field"><span>Email (for your reference)</span><input class="input" type="email" name="email" autocomplete="off"></label></div>' +
     '<p class="err" hidden role="alert"></p><button class="btn-ghost" type="submit">Link login</button></form></details>' +
     '<p class="muted" style="font-size:14px;font-weight:600;margin-top:18px">Waiter logins</p>' +
-    '<p class="muted" style="font-size:13px;margin-top:2px">Waiters can take table orders, mark food served and collect payment. They can\u2019t change the menu, see sales or give discounts.</p><ul class="waiter-list"></ul>' +
+    '<p class="muted" style="font-size:13px;margin-top:2px">Waiters only take table orders and mark food served. The counter collects the payment. They can\u2019t change the menu or see sales.</p><ul class="waiter-list"></ul>' +
     '<form class="add-waiter" data-slug="' + s + '" novalidate><div class="row">' +
     '<label class="field"><span>Waiter name</span><input class="input" name="name" maxlength="40" autocomplete="off" placeholder="Anu"></label>' +
     '<label class="field"><span>Waiter email</span><input class="input" type="email" name="email" autocomplete="off" placeholder="anu@cafe.com"></label>' +
@@ -94,6 +94,12 @@ function cardSkeleton(slug) {
     '<label class="field"><span>Email (for your reference)</span><input class="input" type="email" name="email" autocomplete="off"></label></div>' +
     '<p class="err" hidden role="alert"></p><button class="btn-ghost" type="submit">Link login</button></form></details>' +
     brandHtml(s) +
+    '<details class="danger-zone reset-zone"><summary>Reset sales</summary>' +
+    '<form class="reset-sales" data-slug="' + s + '" novalidate><p class="muted">Use this to start fresh, for example after testing or at the start of a new year. It clears every bill, the daily totals and the bill numbers, so sales show \u20B90 again. The menu, tables, logins and settings stay. Orders still being served stay too. This can\u2019t be undone.</p>' +
+    '<label class="check"><input type="checkbox" name="expenses"> Also clear purchases and expenses</label>' +
+    '<label class="check"><input type="checkbox" name="customers"> Also clear the customer list (WhatsApp club)</label>' +
+    '<label class="field"><span>Type <b>' + s + '</b> to confirm</span><input class="input" name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
+    '<p class="err" hidden role="alert"></p><button class="btn btn-danger" type="submit">Reset sales</button></form></details>' +
     '<details class="danger-zone"><summary>Delete this cafe</summary>' +
     '<form class="del-cafe" data-slug="' + s + '" novalidate><p class="muted">This permanently deletes the cafe\u2019s menu, every order, all bills and sales history, and removes staff and waiter access. Printed QR codes will stop working. This can\u2019t be undone.</p>' +
     '<label class="field"><span>Type <b>' + s + '</b> to confirm</span><input class="input" name="confirm" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
@@ -101,12 +107,12 @@ function cardSkeleton(slug) {
 }
 const gamesBusy = {};
 // Two separate switches per cafe: "games" (fun games) and "leaderboard" (Tea Stack, Chai Rush, Top 10, prize).
-const FEATURES = { games: 'Entertaining games', leaderboard: 'Leaderboard and prize', whatsapp: 'WhatsApp bills and customer club' };
+const FEATURES = { games: 'Entertaining games', leaderboard: 'Leaderboard and prize', whatsapp: 'WhatsApp bills and customer club', waiterDirect: 'Waiter orders go straight to the kitchen' };
 async function toggleFeature(slug, key) {
   const c = S.cafes.find(x => x.id === slug), bk = slug + ':' + key; if (!c || gamesBusy[bk]) return;
   gamesBusy[bk] = true; renderCafes();
   try { // Always write both values, so the two switches stay independent from the first tap on.
-    const both = key === 'whatsapp' ? {} : { games: c.games, leaderboard: c.leaderboard };
+    const both = key === 'whatsapp' || key === 'waiterDirect' ? {} : { games: c.games, leaderboard: c.leaderboard };
     await updateDoc(doc(db, 'cafes', slug), Object.assign(both, { [key]: !c[key], updatedAt: serverTimestamp() })); toast(c.name + ': ' + FEATURES[key].toLowerCase() + ' turned ' + (c[key] ? 'off.' : 'on.')); }
   catch (e) { toast('Couldn\u2019t change that. Check your internet.'); }
   delete gamesBusy[bk]; renderCafes();
@@ -126,7 +132,9 @@ function renderCafes() {
       '<button type="button" class="sw" role="switch" aria-checked="' + c.games + '" aria-label="Entertaining games for ' + esc(c.name) + '" data-action="toggle-games" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':games'] ? ' disabled' : '') + '></button>';
     el.querySelector('.fr-lb').innerHTML = '<div><b>Leaderboard and prize</b><small>' + (c.leaderboard ? 'On: Tea Stack, Chai Rush, the Top 10 and the prize show on the menu.' : 'Off: no leaderboard games, scores or prize.') + '</small></div>' +
       '<button type="button" class="sw" role="switch" aria-checked="' + c.leaderboard + '" aria-label="Leaderboard and prize for ' + esc(c.name) + '" data-action="toggle-leaderboard" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':leaderboard'] ? ' disabled' : '') + '></button>';
-    el.querySelector('.fr-wa').innerHTML = '<div><b>WhatsApp bills and customer club</b><small>' + (c.whatsapp ? 'On: the counter and waiters can send bills on WhatsApp, and the Customers tab sends win-back offers.' : 'Off: no phone fields, no customer list, no WhatsApp messages.') + '</small></div>' +
+    el.querySelector('.fr-wd').innerHTML = '<div><b>Waiter orders go straight to the kitchen</b><small>' + (c.waiterDirect ? 'On: orders from waiters skip the accept step and the kitchen starts cooking at once.' : 'Off: the counter or kitchen must tap Accept on each waiter order.') + '</small></div>' +
+      '<button type="button" class="sw" role="switch" aria-checked="' + c.waiterDirect + '" aria-label="Waiter orders go straight to the kitchen for ' + esc(c.name) + '" data-action="toggle-waiterdirect" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':waiterDirect'] ? ' disabled' : '') + '></button>';
+    el.querySelector('.fr-wa').innerHTML = '<div><b>WhatsApp bills and customer club</b><small>' + (c.whatsapp ? 'On: the counter can send 3 WhatsApp messages: bill, visit again and offer.' : 'Off: no phone fields, no customer list, no WhatsApp messages.') + '</small></div>' +
       '<button type="button" class="sw" role="switch" aria-checked="' + c.whatsapp + '" aria-label="WhatsApp bills and customer club for ' + esc(c.name) + '" data-action="toggle-whatsapp" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':whatsapp'] ? ' disabled' : '') + '></button>';
     const staff = S.staff[c.id] || [];
     el.querySelector('.staff-list').innerHTML = staff.length ? staff.map(p =>
@@ -179,23 +187,27 @@ onAuthStateChanged(auth, async user => {
 /* ---------- Logo and theme (admin only) ---------- */
 // Staff can't change these: the security rules only let them edit the menu, name, tables and settings.
 const brandDraft = {};
-const sameBrand = (a, b) => a.theme === b.theme && a.mode === b.mode && a.logo === b.logo && (a.theme !== 'custom' || a.accent === b.accent) && (a.fest || '') === (b.fest || '') && (a.festUntil || '') === (b.festUntil || '');
+const sameBrand = (a, b) => a.theme === b.theme && a.mode === b.mode && a.logo === b.logo && (a.bg || 'default') === (b.bg || 'default') && ((a.bg || 'default') !== 'custom' || a.bgColor === b.bgColor) && (a.theme !== 'custom' || a.accent === b.accent) && (a.fest || '') === (b.fest || '') && (a.festUntil || '') === (b.festUntil || '');
 function brandHtml(s) {
   const sw = Object.keys(THEMES).map(k => { const t = THEMES[k];
     return '<button type="button" class="swatch" data-action="pick-theme" data-theme="' + k + '" data-slug="' + s + '" aria-pressed="false">' +
       '<span class="sw-dots">' + [t.a, t.b, t.c, t.deep].map(c => '<i style="background:' + c + '"></i>').join('') + '</span>' + esc(t.name) + '</button>'; }).join('');
-  return '<details class="brand-zone" data-slug="' + s + '"><summary>Logo and theme</summary><div class="brand-ed">' +
+  return '<details class="brand-zone" data-slug="' + s + '"><summary>Logo and colours</summary><div class="brand-ed">' +
     '<div class="brand-controls">' +
       '<p class="bz-label">Logo</p><div class="logo-row"><div class="logo-box" data-role="logo-box"></div><div class="logo-acts">' +
         '<label class="btn-ghost file-btn">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" data-role="logo-file" data-slug="' + s + '"></label>' +
         '<button type="button" class="btn-ghost" data-action="logo-remove" data-slug="' + s + '">Remove</button>' +
         '<small class="muted">A square PNG with a see-through background looks best.</small></div></div>' +
-      '<p class="bz-label">Colour theme <span class="muted">(customer menu)</span></p><div class="swatches">' + sw +
+      '<p class="bz-label">Background colour <span class="muted">(whole website of this cafe: menu, counter, kitchen, waiter)</span></p><div class="swatches">' +
+        '<button type="button" class="swatch" data-action="pick-bg" data-bg="default" data-slug="' + s + '" aria-pressed="false"><span class="sw-dots"><i style="background:#EEEDF3"></i><i style="background:#121317"></i></span>YUNO normal</button>' +
+        Object.keys(BGS).map(k => '<button type="button" class="swatch" data-action="pick-bg" data-bg="' + k + '" data-slug="' + s + '" aria-pressed="false"><span class="sw-dots"><i style="background:' + BGS[k].c + ';box-shadow:inset 0 0 0 1px rgba(128,128,128,.4)"></i></span>' + esc(BGS[k].name) + '</button>').join('') +
+        '<label class="swatch custom" data-role="bgcustom"><span class="sw-dots"><input type="color" data-role="bgcolor" data-slug="' + s + '" aria-label="Pick any background colour"></span>Any colour</label></div>' +
+      '<p class="bz-label">Accent colour <span class="muted">(buttons and tiles on the customer menu)</span></p><div class="swatches">' + sw +
         '<label class="swatch custom" data-role="custom"><span class="sw-dots"><input type="color" data-role="accent" data-slug="' + s + '" aria-label="Pick a custom colour"></span>Custom colour</label></div>' +
       '<p class="bz-label">Festival look <span class="muted">(optional, on top of the theme)</span></p><div class="swatches">' +
         [['', 'None', '\u2014'], ...Object.keys(FESTS).map(k => [k, FESTS[k].name, FESTS[k].deco])].map(([k, n, ico]) => '<button type="button" class="swatch fest" data-action="pick-fest" data-fest="' + k + '" data-slug="' + s + '" aria-pressed="false"><span class="sw-ico" aria-hidden="true">' + ico + '</span>' + esc(n) + '</button>').join('') + '</div>' +
         '<label class="field fest-until" data-role="fest-until-wrap"><span>Show it until</span><input class="input" type="date" data-role="fest-until" data-slug="' + s + '"><small>After this day the normal theme comes back by itself. Leave empty to keep it on.</small></label>' +
-      '<p class="bz-label">Customer menu appearance</p><div class="seg" role="group" aria-label="Appearance">' +
+      '<p class="bz-label">Menu light or dark <span class="muted">(not used when a background colour is chosen)</span></p><div class="seg" role="group" aria-label="Appearance">' +
         [['auto', 'Match phone'], ['light', 'Always light'], ['dark', 'Always dark']].map(([m, l]) => '<button type="button" data-action="pick-mode" data-mode="' + m + '" data-slug="' + s + '" aria-pressed="false">' + l + '</button>').join('') + '</div>' +
       '<p class="err" data-role="brand-err" hidden role="alert"></p>' +
       '<div class="row-btns"><button type="button" class="btn-primary inline" data-action="brand-save" data-slug="' + s + '">Save look</button><span class="muted bz-state" data-role="bz-state"></span></div>' +
@@ -219,6 +231,9 @@ function paintBrand(slug) {
   z.querySelector('[data-role="pp-name"]').textContent = cafe.name;
   z.querySelectorAll('[data-action="pick-theme"]').forEach(b => b.setAttribute('aria-pressed', String(d.theme === b.dataset.theme)));
   z.querySelector('[data-role="custom"]').classList.toggle('on', d.theme === 'custom');
+  z.querySelectorAll('[data-action="pick-bg"]').forEach(b => b.setAttribute('aria-pressed', String((d.bg || 'default') === b.dataset.bg)));
+  z.querySelector('[data-role="bgcustom"]').classList.toggle('on', d.bg === 'custom');
+  z.querySelector('[data-role="bgcolor"]').value = d.bgColor || '#F5EBD8';
   z.querySelector('[data-role="accent"]').value = d.accent;
   z.querySelectorAll('[data-action="pick-mode"]').forEach(b => b.setAttribute('aria-pressed', String(d.mode === b.dataset.mode)));
   z.querySelectorAll('[data-action="pick-fest"]').forEach(b => b.setAttribute('aria-pressed', String((d.fest || '') === b.dataset.fest)));
@@ -249,6 +264,11 @@ document.addEventListener('change', e => {
   d.festUntil = t.value || ''; paintBrand(t.dataset.slug);
 });
 document.addEventListener('input', e => {
+  const t = e.target; if (t.dataset.role !== 'bgcolor') return;
+  const d = brandDraft[t.dataset.slug]; if (!d) return;
+  d.bg = 'custom'; d.bgColor = t.value.toUpperCase(); paintBrand(t.dataset.slug);
+});
+document.addEventListener('input', e => {
   const t = e.target; if (t.dataset.role !== 'accent') return;
   const d = brandDraft[t.dataset.slug]; if (!d) return;
   d.theme = 'custom'; d.accent = t.value.toUpperCase(); paintBrand(t.dataset.slug);
@@ -257,13 +277,14 @@ async function brandAction(t) {
   const slug = t.dataset.slug, d = brandDraft[slug]; if (!d) return;
   switch (t.dataset.action) {
     case 'pick-theme': d.theme = t.dataset.theme; break;
+    case 'pick-bg': d.bg = t.dataset.bg; break;
     case 'pick-mode': d.mode = t.dataset.mode; break;
     case 'pick-fest': d.fest = t.dataset.fest; if (!d.fest) d.festUntil = ''; break;
     case 'logo-remove': d.logo = ''; break;
     case 'brand-save': {
       d.busy = true; paintBrand(slug); brandErr(slug, '');
       try {
-        await updateDoc(doc(db, 'cafes', slug), { brand: { theme: d.theme, accent: d.accent, mode: d.mode, logo: d.logo, fest: d.fest || '', festUntil: d.festUntil || '' }, updatedAt: serverTimestamp() });
+        await updateDoc(doc(db, 'cafes', slug), { brand: { theme: d.theme, accent: d.accent, mode: d.mode, logo: d.logo, fest: d.fest || '', festUntil: d.festUntil || '', bg: d.bg || 'default', bgColor: d.bgColor || '#F5EBD8' }, updatedAt: serverTimestamp() });
         toast('Saved. Customers see the new look the next time the menu loads.');
       } catch (err) { brandErr(slug, err && err.code === 'permission-denied' ? 'Only the admin login can change the look.' : 'Couldn\u2019t save. Check your internet and try again.'); }
       d.busy = false; break;
@@ -275,6 +296,35 @@ async function brandAction(t) {
 /* ---------- Deleting a cafe ---------- */
 // Firestore doesn't delete a cafe's sub-collections with it, so remove every order, bill, call,
 // counter, daily sales record, photo, game room and staff link first, then the cafe itself.
+async function wipeCollection(slug, sub, progress, keep) {
+  let removed = 0;
+  for (;;) {
+    const snap = await getDocs(query(collection(db, 'cafes', slug, sub), limit(400)));
+    const docs = snap.docs.filter(d => !keep || !keep(d));
+    if (docs.length) { const b = writeBatch(db); docs.forEach(d => b.delete(d.ref)); await b.commit(); removed += docs.length; progress(removed); }
+    if (snap.size < 400 || !docs.length) break;
+  }
+  return removed;
+}
+// Clears sales only. Bills, day totals and bill numbers go; so do finished orders (served and billed, cancelled, rejected). Orders still open stay.
+async function resetSales(slug, opts, progress) {
+  let n = 0; const bump = c => progress(n + c);
+  n += await wipeCollection(slug, 'bills', bump);
+  n += await wipeCollection(slug, 'days', bump);
+  n += await wipeCollection(slug, 'meta', bump);
+  const snap = await getDocs(query(collection(db, 'cafes', slug, 'orders'), where('status', 'in', ['served', 'cancelled', 'rejected']), limit(400)));
+  // Orders can be many; repeat until none of the finished ones are left.
+  let guard = 0, cur = snap;
+  for (;;) {
+    const del = cur.docs.filter(d => { const o = d.data(); return o.status !== 'served' || !!o.billId; });
+    if (del.length) { const b = writeBatch(db); del.forEach(d => b.delete(d.ref)); await b.commit(); n += del.length; progress(n); }
+    if (cur.size < 400 || !del.length || ++guard > 200) break;
+    cur = await getDocs(query(collection(db, 'cafes', slug, 'orders'), where('status', 'in', ['served', 'cancelled', 'rejected']), limit(400)));
+  }
+  if (opts.expenses) n += await wipeCollection(slug, 'expenses', bump);
+  if (opts.customers) n += await wipeCollection(slug, 'customers', bump);
+  return n;
+}
 async function deleteCafe(slug, progress) {
   let removed = 0;
   const staffSnap = await getDocs(collection(db, 'cafes', slug, 'staff'));
@@ -329,9 +379,10 @@ document.addEventListener('click', async e => {
     catch (err) { S.loginErr = loginError(err); render(); const f2 = $('#login-form'); if (f2) f2.email.value = email; }
     return;
   }
-  if (['pick-theme', 'pick-mode', 'pick-fest', 'logo-remove', 'brand-save'].includes(t.dataset.action)) { brandAction(t); return; }
+  if (['pick-theme', 'pick-bg', 'pick-mode', 'pick-fest', 'logo-remove', 'brand-save'].includes(t.dataset.action)) { brandAction(t); return; }
   if (t.dataset.action === 'toggle-games') { toggleFeature(t.dataset.slug, 'games'); return; }
   if (t.dataset.action === 'toggle-leaderboard') { toggleFeature(t.dataset.slug, 'leaderboard'); return; }
+  if (t.dataset.action === 'toggle-waiterdirect') { toggleFeature(t.dataset.slug, 'waiterDirect'); return; }
   if (t.dataset.action === 'toggle-whatsapp') { toggleFeature(t.dataset.slug, 'whatsapp'); return; }
   if (t.dataset.action === 'remove-waiter') {
     if (t.dataset.armed !== '1') { t.dataset.armed = '1'; t.textContent = 'Tap again to remove'; setTimeout(() => { t.dataset.armed = ''; t.textContent = 'Remove'; }, 3000); return; }
@@ -477,6 +528,24 @@ document.addEventListener('submit', async e => {
       await b.commit();
       f.reset(); toast('Login linked as a waiter for this cafe.');
     } catch (err) { showErr(f, 'Couldn\u2019t link that login. Try again.'); }
+    return;
+  }
+
+  if (f.classList.contains('reset-sales')) {
+    const slug = f.dataset.slug, typed = f.confirm.value.trim().toLowerCase();
+    if (typed !== slug) { showErr(f, 'Type ' + slug + ' exactly to confirm.'); return; }
+    showErr(f, '');
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Clearing\u2026';
+    try {
+      await resetSales(slug, { expenses: f.expenses.checked, customers: f.customers.checked }, n => { btn.textContent = 'Clearing\u2026 ' + n + ' records removed'; });
+      btn.disabled = false; btn.textContent = 'Reset sales'; f.confirm.value = ''; f.expenses.checked = false; f.customers.checked = false;
+      toast('Sales are reset for ' + slug + '. Refresh the counter page to see \u20B90.');
+    } catch (err) {
+      btn.disabled = false; btn.textContent = 'Reset sales';
+      showErr(f, err && err.code === 'permission-denied'
+        ? 'Not allowed yet. Publish the new firestore.rules in Firebase, then try again.'
+        : 'It stopped partway. Check your internet and tap Reset sales again to finish.');
+    }
     return;
   }
 

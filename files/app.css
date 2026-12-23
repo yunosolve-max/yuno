@@ -1314,3 +1314,17 @@ body.g-open{overflow:hidden}
 .poster-img{display:block;width:100%;max-width:560px;height:auto;border-radius:22px;box-shadow:0 24px 60px -28px rgba(0,0,0,.5);background:var(--surface-2)}
 .poster-cta{width:100%;max-width:560px;text-align:center;text-decoration:none;display:block;box-sizing:border-box}
 .poster-note{margin:0;text-align:center;color:var(--muted);max-width:420px}
+
+/* Three simple WhatsApp messages */
+.msg-pick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.msg-opt{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:84px;padding:10px 6px;border-radius:20px;border:2px solid var(--hair);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer;text-align:center}
+.msg-opt i{font-style:normal;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--surface-2);font-weight:800}
+.msg-opt b{font-size:15px;line-height:1.2}
+.msg-opt .msg-n{font-size:12px;font-weight:700;color:var(--violet-text)}
+.msg-opt[aria-pressed="true"]{border-color:var(--ink);background:var(--ink);color:var(--on-ink)}
+.msg-opt[aria-pressed="true"] i{background:var(--on-ink);color:var(--ink)}
+.msg-opt[aria-pressed="true"] .msg-n{color:inherit}
+.msg-box{margin-bottom:14px}
+.msg-box .btn{margin-top:12px}
+.msg-box .club-form{padding-bottom:0}
+@media (max-width:380px){.msg-opt b{font-size:13px}}

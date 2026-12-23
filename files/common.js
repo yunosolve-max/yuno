@@ -144,16 +144,19 @@ export function cleanCafe(d) {
     msgSecond: String(st.msgSecond || '').slice(0, 500),
     msgRegular: String(st.msgRegular || '').slice(0, 500),
     msgOfferLine: String(st.msgOfferLine || '').slice(0, 300),
-    msgBillOffer: st.msgBillOffer !== false,
-    msgWinbackOffer: st.msgWinbackOffer !== false,
+    msgBillOffer: st.msgBillOffer === true,
+    msgWinbackOffer: st.msgWinbackOffer === true,
     msgSecondOffer: st.msgSecondOffer !== false,
     msgRegularOffer: st.msgRegularOffer !== false,
     msgContact: st.msgContact !== false,
-    msgStop: st.msgStop !== false,
+    msgStop: st.msgStop === true,
     // A poster to send to customers: either one uploaded in Customers > Messages (clubPoster) or a link the owner pastes.
     clubPoster: st.clubPoster === true,
     clubPosterLink: /^https?:\/\/\S+$/i.test(String(st.clubPosterLink || '')) ? String(st.clubPosterLink).slice(0, 300) : '',
     msgPoster: String(st.msgPoster || '').slice(0, 300),
+    // The simple "Offer" message, and when the current offer began (each customer gets the current offer once).
+    msgOffer: String(st.msgOffer || '').slice(0, 500),
+    offerStartedAt: Math.max(0, Math.floor(Number(st.offerStartedAt) || 0)),
     msgReminderPoster: st.msgReminderPoster === true,
     msgBillPoster: st.msgBillPoster === true
   };
@@ -166,7 +169,7 @@ export function cleanCafe(d) {
     // A cafe that turned games off before the leaderboard switch existed keeps the leaderboard off too.
     games: d.games !== false,
     // WhatsApp bills and the customer club. Off until the YUNO admin switches it on for a cafe.
-    whatsapp: d.whatsapp === true,
+    whatsapp: d.whatsapp === true, waiterDirect: d.waiterDirect === true,
     leaderboard: d.leaderboard === undefined ? d.games !== false : d.leaderboard !== false,
     categories, menu, settings, brand: cleanBrand(d.brand),
     popular: Array.isArray(d.popular) ? d.popular.filter(x => typeof x === 'string').slice(0, 5) : [],
@@ -271,14 +274,28 @@ function hueShift(h, deg) {
   const f = t => { t = (t + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
   return rgbHex(s === 0 ? [l * 255, l * 255, l * 255] : [f(hh + 1 / 3) * 255, f(hh) * 255, f(hh - 1 / 3) * 255]);
 }
+// Whole-page background looks. The admin picks one per cafe; it paints the menu, counter, kitchen, waiter and poster pages.
+export const BGS = {
+  cream:    { name: 'Cream',    c: '#F5EBD8', dark: false },
+  mint:     { name: 'Mint',     c: '#DFF1E7', dark: false },
+  rose:     { name: 'Rose',     c: '#F8E1E6', dark: false },
+  sky:      { name: 'Sky',      c: '#DDEBF8', dark: false },
+  lavender: { name: 'Lavender', c: '#E8E2F8', dark: false },
+  peach:    { name: 'Peach',    c: '#FBE5D6', dark: false },
+  midnight: { name: 'Midnight', c: '#0D1526', dark: true },
+  forest:   { name: 'Forest',   c: '#0E1913', dark: true },
+  espresso: { name: 'Espresso', c: '#18110C', dark: true },
+  plum:     { name: 'Plum',     c: '#170F20', dark: true }
+};
 const isHex = v => typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v);
 export function cleanBrand(b) {
   b = b && typeof b === 'object' ? b : {};
   const logo = typeof b.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo) && b.logo.length <= 300000 ? b.logo : '';
   const theme = b.theme === 'custom' && isHex(b.accent) ? 'custom' : (THEMES[b.theme] ? b.theme : 'fresh');
   const festUntil = typeof b.festUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.festUntil) ? b.festUntil : '';
+  const bg = b.bg === 'custom' && isHex(b.bgColor) ? 'custom' : (BGS[b.bg] ? b.bg : 'default');
   return { theme, accent: isHex(b.accent) ? b.accent.toUpperCase() : '#6F5CE6', mode: ['light', 'dark'].includes(b.mode) ? b.mode : 'auto', logo,
-    fest: FESTS[b.fest] ? b.fest : '', festUntil };
+    fest: FESTS[b.fest] ? b.fest : '', festUntil, bg, bgColor: isHex(b.bgColor) ? b.bgColor.toUpperCase() : '#F5EBD8' };
 }
 // The final colours for a brand. A custom colour builds a matching soft palette around it.
 export function themeColors(brand) {
@@ -298,18 +315,51 @@ export function brandVars(brand, dark) {
     '--glow-1': rgba(t.a, dark ? 0.16 : 0.55), '--glow-2': rgba(t.b, dark ? 0.22 : 0.45), '--glow-3': rgba(t.c, dark ? 0.16 : 0.55)
   };
 }
+// The colours of a background look, or null for the normal YUNO look. A custom colour is made readable: pale or strong colours become a light page, very dark ones a dark page.
+export function bgLook(brand) {
+  if (!brand || !brand.bg || brand.bg === 'default') return null;
+  let base, dark;
+  if (brand.bg === 'custom') {
+    const c = brand.bgColor, l = lum(c);
+    if (l <= 0.2) { dark = true; base = mix(c, '#000000', 0.68); } else { dark = false; base = l >= 0.35 ? c : mix(c, '#FFFFFF', 0.55); }
+  } else { const p = BGS[brand.bg]; if (!p) return null; base = p.c; dark = p.dark; }
+  const rgba = (h, a) => { const [r, g, b] = hexRgb(h); return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')'; };
+  const surface = dark ? mix(base, '#FFFFFF', 0.07) : mix(base, '#FFFFFF', 0.7);
+  return { dark, base, vars: {
+    '--base': base, '--surface': surface, '--surface-2': dark ? mix(base, '#FFFFFF', 0.12) : mix(base, '#FFFFFF', 0.4),
+    '--surface-glass': rgba(surface, 0.78),
+    '--hair': dark ? 'rgba(255,255,255,.10)' : 'rgba(23,24,29,.10)', '--hair-strong': dark ? 'rgba(255,255,255,.20)' : 'rgba(23,24,29,.20)',
+    '--ink': dark ? '#F2F2F6' : '#17181D', '--muted': dark ? '#ABABB9' : '#5C5C6A', '--on-ink': dark ? base : '#FFFFFF',
+    '--glow-1': rgba(dark ? mix(base, '#FFFFFF', 0.18) : mix(base, '#FFFFFF', 0.55), dark ? 0.5 : 0.7),
+    '--glow-2': rgba(hueShift(dark ? mix(base, '#FFFFFF', 0.2) : mix(base, '#FFFFFF', 0.2), 30), dark ? 0.28 : 0.3),
+    '--glow-3': rgba(hueShift(dark ? mix(base, '#FFFFFF', 0.2) : mix(base, '#FFFFFF', 0.2), -30), dark ? 0.24 : 0.3),
+    '--hero-a': dark ? mix(base, '#FFFFFF', 0.1) : mix(base, '#FFFFFF', 0.3), '--hero-b': surface } };
+}
+const BG_KEYS = ['--base', '--surface', '--surface-2', '--surface-glass', '--hair', '--hair-strong', '--ink', '--muted', '--on-ink', '--glow-1', '--glow-2', '--glow-3', '--hero-a', '--hero-b'];
+// Paint (or clear) the background look. Used by every page; the customer menu goes through applyBrand instead.
+export function applyBackground(brand, el) {
+  const root = el || document.documentElement, look = bgLook(brand);
+  BG_KEYS.forEach(k => root.style.removeProperty(k));
+  if (!look) { if (!el) root.removeAttribute('data-theme'); return false; }
+  Object.keys(look.vars).forEach(k => root.style.setProperty(k, look.vars[k]));
+  root.setAttribute('data-theme', look.dark ? 'dark' : 'light');
+  if (!el) { const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = look.base; }
+  return true;
+}
 // Paint a brand onto the page (or onto one preview box). Follows the phone's light/dark setting when mode is auto.
 let brandMq = null, brandNow = null;
 export function applyBrand(brand, el, forceMode) {
   const root = el || document.documentElement, mode = forceMode || brand.mode;
-  const dark = mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const look = bgLook(brand);
+  const dark = look ? look.dark : mode === 'dark' || (mode === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const vars = brandVars(brand, dark);
-  Object.keys(vars).forEach(k => root.style.setProperty(k, vars[k]));
-  if (mode === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', mode);
+  applyBackground(brand, el);
+  Object.keys(vars).forEach(k => { if (!(look && BG_KEYS.includes(k))) root.style.setProperty(k, vars[k]); });
+  if (!look) { if (mode === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', mode); }
   if (!el) {
     brandNow = brand;
     if (!brandMq) { brandMq = window.matchMedia('(prefers-color-scheme: dark)'); brandMq.addEventListener('change', () => { if (brandNow) applyBrand(brandNow); }); }
-    const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = dark ? '#121317' : '#EEEDF3';
+    if (!look) { const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = dark ? '#121317' : '#EEEDF3'; }
   }
 }
 export function setFavicon(dataUrl) {
@@ -487,6 +537,7 @@ export const MSG_DEFAULT = {
   second: 'Hi {name}, thank you for visiting {cafe}! \u2615 We hope you enjoyed it, and we would love to see you again.',
   regular: 'Hi {name}, you are one of our favourite regulars at {cafe}! \uD83D\uDC9B Thank you for coming back again and again.',
   offerLine: 'Show this message at the counter and enjoy {offer}. Valid for {days} days.',
+  offer: 'Hi {name}, a special offer at {cafe}! \uD83C\uDF89\n{offer}\nShow this message at the counter. Valid for {days} days.',
   poster: 'Hi {name}, something new at {cafe}! \uD83C\uDF89 Take a look:\n{poster}'
 };
 // The tags an owner can tap to put into a message.
@@ -529,10 +580,21 @@ export function billMessage(cafe, b, o) {
   if (contact.length) { L.push(''); contact.forEach(x => L.push(x)); }
   return L.join('\n');
 }
+// The Offer message: the owner's words with the offer filled in, and the poster link if there is one.
+function offerMessage(cafe, c, o) {
+  const st = cafe.settings, v = msgVars(cafe, Object.assign({}, c, { posterUrl: o && o.posterUrl })), raw = st.msgOffer || MSG_DEFAULT.offer;
+  const L = [msgFill(raw, v)];
+  if (v.poster && !raw.includes('{poster}')) L.push('See our poster: ' + v.poster);
+  const contact = contactLines(cafe);
+  if (contact.length) L.push(contact.join('\n'));
+  if (st.msgStop) L.push('(Reply STOP if you do not want these messages.)');
+  return L.join('\n\n');
+}
 // Messages that bring customers back. kind: 'winback' (not seen for a while), 'second' (came once), 'regular',
 // or 'poster' (just the poster). c = { name, visits }. o = { posterUrl }.
 export function clubMessage(cafe, c, kind, o) {
   const st = cafe.settings, K = kind === 'regular' ? 'Regular' : kind === 'second' ? 'Second' : 'Winback';
+  if (kind === 'offer') return offerMessage(cafe, c, o);
   const v = msgVars(cafe, Object.assign({}, c, { posterUrl: o && o.posterUrl }));
   const raw = kind === 'poster' ? (st.msgPoster || MSG_DEFAULT.poster) : (st['msg' + K] || MSG_DEFAULT[kind === 'regular' ? 'regular' : kind === 'second' ? 'second' : 'winback']);
   const L = [msgFill(raw, v)];
