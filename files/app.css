@@ -1328,3 +1328,21 @@ body.g-open{overflow:hidden}
 .msg-box .btn{margin-top:12px}
 .msg-box .club-form{padding-bottom:0}
 @media (max-width:380px){.msg-opt b{font-size:13px}}
+
+/* Settle-bill window: items and the payment area are both visible without scrolling the whole window */
+.sheet.bill-sheet{display:flex;flex-direction:column;overflow:hidden;max-height:94dvh}
+.bill-sheet .sheet-top{flex:none}
+.bill-split{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
+.bill-items{flex:0 1 auto;max-height:32dvh;min-height:96px;overflow:auto;border-bottom:1px solid var(--hair);padding-bottom:6px}
+.bill-items .bill-table{margin-top:0}
+.bill-items .bill-table th{position:sticky;top:0;background:var(--surface);z-index:1}
+.bill-items .bill-table td{font-size:15px}
+.bill-pay{flex:none;padding-top:12px}
+.bill-pay .bill-sum{margin-top:12px}
+@media (min-width:900px){
+  .overlay.center .sheet.bill-sheet{max-width:960px;max-height:90dvh}
+  .bill-split{flex-direction:row;gap:26px;overflow:hidden}
+  .bill-items{flex:1.1;max-height:none;min-height:0;border-bottom:0;padding:0 4px 0 0}
+  .bill-items .bill-table td{padding:10px 4px}
+  .bill-pay{flex:1;overflow:auto;padding-top:0}
+}

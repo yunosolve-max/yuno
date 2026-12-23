@@ -1085,8 +1085,8 @@ function render() {
 
 /* ---------- Dialogs ---------- */
 let dlgAnim = false;
-function shell(title, body, wide) {
-  return '<div class="overlay center' + (dlgAnim ? ' anim' : '') + '" data-action="close-bg"><div class="sheet' + (wide ? ' wide' : '') + '" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><div class="grabber" aria-hidden="true"></div>' +
+function shell(title, body, wide, cls) {
+  return '<div class="overlay center' + (dlgAnim ? ' anim' : '') + '" data-action="close-bg"><div class="sheet' + (wide ? ' wide' : '') + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true" aria-labelledby="dlg-h"><div class="grabber" aria-hidden="true"></div>' +
     '<div class="sheet-top"><h2 id="dlg-h" tabindex="-1">' + esc(title) + '</h2><button type="button" class="x" data-action="close" aria-label="Close">\u2715</button></div>' + body + '</div></div>';
 }
 const errHtml = (d) => d.err ? '<p class="err" role="alert">' + esc(d.err) + '</p>' : '';
@@ -1140,9 +1140,9 @@ function billDialog(d) {
   const b = billCalc(d);
   const split = all.length > 1 ? '<p class="note-label">Orders on this bill</p><div class="split-list">' + all.map(o => '<label><input type="checkbox" data-action-change="bill-include" data-id="' + esc(o.id) + '"' + (d.skip[o.id] ? '' : ' checked') + '><span>' + shortCode(o.id) + ', ' + plural(itemCount(o), 'item') + '</span><b>' + rupee(orderTotal(o)) + '</b></label>').join('') + '</div><p class="fine left">Untick an order to bill it separately later.</p>' : '';
   return shell('Bill for ' + d.label,
-    split + '<table class="bill-table"><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>' +
-    b.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td>' + money2(l.price) + '</td><td>' + money2(l.qty * l.price) + '</td></tr>').join('') + '</tbody></table>' +
-    '<div class="row" style="margin-top:14px"><label class="field"><span>Discount (\u20B9)</span><input class="input" id="d-discount" data-key="d-discount" type="number" min="0" step="1" inputmode="decimal" value="' + esc(d.discount) + '"></label>' +
+    '<div class="bill-split"><div class="bill-items">' + split + '<table class="bill-table"><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead><tbody>' +
+    b.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td>' + money2(l.price) + '</td><td>' + money2(l.qty * l.price) + '</td></tr>').join('') + '</tbody></table></div><div class="bill-pay">' +
+    '<div class="row"><label class="field"><span>Discount (\u20B9)</span><input class="input" id="d-discount" data-key="d-discount" type="number" min="0" step="1" inputmode="decimal" value="' + esc(d.discount) + '"></label>' +
     '<label class="field"><span>GST %</span><input class="input" id="d-gst" data-key="d-gst" type="number" min="0" max="28" step="0.5" inputmode="decimal" value="' + esc(d.gstPct) + '"></label></div>' +
     '<div class="bill-sum"><p><span>Subtotal</span><span>' + money2(b.subtotal) + '</span></p>' + (b.discount ? '<p><span>Discount</span><span>\u2212' + money2(b.discount) + '</span></p>' : '') +
     (b.gstPct ? '<p><span>CGST ' + (b.gstPct / 2) + '%</span><span>' + money2(b.gst / 2) + '</span></p><p><span>SGST ' + (b.gstPct / 2) + '%</span><span>' + money2(b.gst / 2) + '</span></p>' : '') +
@@ -1151,7 +1151,7 @@ function billDialog(d) {
     '<div class="dlg-actions" style="margin-top:16px">' + (S.cafe.whatsapp
       ? '<button type="button" class="btn-primary" data-action="save-bill"' + (d.busy || !b.orders.length ? ' disabled' : '') + '>' + (d.busy ? 'Saving\u2026' : saveLabel()) + '</button>'
       : '<button type="button" class="btn-primary" data-action="save-bill" data-print="1"' + (d.busy || !b.orders.length ? ' disabled' : '') + '>' + (d.busy ? 'Saving\u2026' : 'Save and print') + '</button>' +
-        '<button type="button" class="btn btn-soft" data-action="save-bill" data-print="0"' + (d.busy || !b.orders.length ? ' disabled' : '') + '>Save only</button>') + '</div>', true);
+        '<button type="button" class="btn btn-soft" data-action="save-bill" data-print="0"' + (d.busy || !b.orders.length ? ' disabled' : '') + '>Save only</button>') + '</div></div></div>', true, 'bill-sheet');
 }
 function voidDialog(d) {
   const b = S.bills.concat(S.dayBills || []).find(x => x.id === d.billId);
