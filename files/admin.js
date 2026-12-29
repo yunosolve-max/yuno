@@ -69,7 +69,7 @@ function cardSkeleton(slug) {
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/kitchen?cafe=' + s + '">Kitchen screen</a>' +
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/waiter?cafe=' + s + '">Waiter screen</a>' +
     '<a class="btn-ghost" target="_blank" rel="noopener" href="/counter?cafe=' + s + '&view=settings">QR codes</a></div>' +
-    '<div class="feat-row fr-games"></div><div class="feat-row fr-lb"></div><div class="feat-row fr-wa"></div><div class="feat-row fr-wd"></div>' +
+    '<div class="feat-row fr-games"></div><div class="feat-row fr-lb"></div><div class="feat-row fr-wa"></div><div class="feat-row fr-wd"></div><div class="feat-row fr-wp"></div>' +
     '<p class="muted" style="font-size:14px;font-weight:600;margin-top:6px">Staff logins</p><ul class="staff-list"></ul>' +
     '<form class="add-staff" data-slug="' + s + '" novalidate><div class="row">' +
     '<label class="field"><span>Staff email</span><input class="input" type="email" name="email" autocomplete="off" placeholder="owner@cafe.com"></label>' +
@@ -81,7 +81,7 @@ function cardSkeleton(slug) {
     '<label class="field"><span>Email (for your reference)</span><input class="input" type="email" name="email" autocomplete="off"></label></div>' +
     '<p class="err" hidden role="alert"></p><button class="btn-ghost" type="submit">Link login</button></form></details>' +
     '<p class="muted" style="font-size:14px;font-weight:600;margin-top:18px">Waiter logins</p>' +
-    '<p class="muted" style="font-size:13px;margin-top:2px">Waiters only take table orders and mark food served. The counter collects the payment. They can\u2019t change the menu or see sales.</p><ul class="waiter-list"></ul>' +
+    '<p class="muted" style="font-size:13px;margin-top:2px">Waiters take table orders and mark food served. They can also collect payment if you switch that on above. They can\u2019t change the menu or see sales.</p><ul class="waiter-list"></ul>' +
     '<form class="add-waiter" data-slug="' + s + '" novalidate><div class="row">' +
     '<label class="field"><span>Waiter name</span><input class="input" name="name" maxlength="40" autocomplete="off" placeholder="Anu"></label>' +
     '<label class="field"><span>Waiter email</span><input class="input" type="email" name="email" autocomplete="off" placeholder="anu@cafe.com"></label>' +
@@ -107,12 +107,12 @@ function cardSkeleton(slug) {
 }
 const gamesBusy = {};
 // Two separate switches per cafe: "games" (fun games) and "leaderboard" (Tea Stack, Chai Rush, Top 10, prize).
-const FEATURES = { games: 'Entertaining games', leaderboard: 'Leaderboard and prize', whatsapp: 'WhatsApp bills and customer club', waiterDirect: 'Waiter orders go straight to the kitchen' };
+const FEATURES = { games: 'Entertaining games', leaderboard: 'Leaderboard and prize', whatsapp: 'WhatsApp bills and customer club', waiterDirect: 'Waiter orders go straight to the kitchen', waiterPay: 'Waiters can collect payment' };
 async function toggleFeature(slug, key) {
   const c = S.cafes.find(x => x.id === slug), bk = slug + ':' + key; if (!c || gamesBusy[bk]) return;
   gamesBusy[bk] = true; renderCafes();
   try { // Always write both values, so the two switches stay independent from the first tap on.
-    const both = key === 'whatsapp' || key === 'waiterDirect' ? {} : { games: c.games, leaderboard: c.leaderboard };
+    const both = key === 'whatsapp' || key === 'waiterDirect' || key === 'waiterPay' ? {} : { games: c.games, leaderboard: c.leaderboard };
     await updateDoc(doc(db, 'cafes', slug), Object.assign(both, { [key]: !c[key], updatedAt: serverTimestamp() })); toast(c.name + ': ' + FEATURES[key].toLowerCase() + ' turned ' + (c[key] ? 'off.' : 'on.')); }
   catch (e) { toast('Couldn\u2019t change that. Check your internet.'); }
   delete gamesBusy[bk]; renderCafes();
@@ -134,6 +134,8 @@ function renderCafes() {
       '<button type="button" class="sw" role="switch" aria-checked="' + c.leaderboard + '" aria-label="Leaderboard and prize for ' + esc(c.name) + '" data-action="toggle-leaderboard" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':leaderboard'] ? ' disabled' : '') + '></button>';
     el.querySelector('.fr-wd').innerHTML = '<div><b>Waiter orders go straight to the kitchen</b><small>' + (c.waiterDirect ? 'On: orders from waiters skip the accept step and the kitchen starts cooking at once.' : 'Off: the counter or kitchen must tap Accept on each waiter order.') + '</small></div>' +
       '<button type="button" class="sw" role="switch" aria-checked="' + c.waiterDirect + '" aria-label="Waiter orders go straight to the kitchen for ' + esc(c.name) + '" data-action="toggle-waiterdirect" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':waiterDirect'] ? ' disabled' : '') + '></button>';
+    el.querySelector('.fr-wp').innerHTML = '<div><b>Waiters can collect payment</b><small>' + (c.waiterPay ? 'On: waiters can settle the bill (Cash, UPI or Card) from the waiter screen.' : 'Off: waiters only take orders. The counter collects payment.') + '</small></div>' +
+      '<button type="button" class="sw" role="switch" aria-checked="' + c.waiterPay + '" aria-label="Waiters can collect payment for ' + esc(c.name) + '" data-action="toggle-waiterpay" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':waiterPay'] ? ' disabled' : '') + '></button>';
     el.querySelector('.fr-wa').innerHTML = '<div><b>WhatsApp bills and customer club</b><small>' + (c.whatsapp ? 'On: the counter can send 3 WhatsApp messages: bill, visit again and offer.' : 'Off: no phone fields, no customer list, no WhatsApp messages.') + '</small></div>' +
       '<button type="button" class="sw" role="switch" aria-checked="' + c.whatsapp + '" aria-label="WhatsApp bills and customer club for ' + esc(c.name) + '" data-action="toggle-whatsapp" data-slug="' + esc(c.id) + '"' + (gamesBusy[c.id + ':whatsapp'] ? ' disabled' : '') + '></button>';
     const staff = S.staff[c.id] || [];
@@ -382,6 +384,7 @@ document.addEventListener('click', async e => {
   if (['pick-theme', 'pick-bg', 'pick-mode', 'pick-fest', 'logo-remove', 'brand-save'].includes(t.dataset.action)) { brandAction(t); return; }
   if (t.dataset.action === 'toggle-games') { toggleFeature(t.dataset.slug, 'games'); return; }
   if (t.dataset.action === 'toggle-leaderboard') { toggleFeature(t.dataset.slug, 'leaderboard'); return; }
+  if (t.dataset.action === 'toggle-waiterpay') { toggleFeature(t.dataset.slug, 'waiterPay'); return; }
   if (t.dataset.action === 'toggle-waiterdirect') { toggleFeature(t.dataset.slug, 'waiterDirect'); return; }
   if (t.dataset.action === 'toggle-whatsapp') { toggleFeature(t.dataset.slug, 'whatsapp'); return; }
   if (t.dataset.action === 'remove-waiter') {

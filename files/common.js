@@ -120,6 +120,9 @@ export function cleanCafe(d) {
     dayEndHour: st.dayEndHour == null ? 3 : Math.max(0, Math.min(6, parseInt(st.dayEndHour, 10) || 0)),
     // Warn the counter when a table has eaten but not paid after this many minutes. 0 = off.
     unpaidMins: st.unpaidMins == null ? 20 : Math.max(0, Math.min(120, parseInt(st.unpaidMins, 10) || 0)),
+    // Ask customers for star feedback after their food is served, and where happy customers are sent to review (optional).
+    feedbackOn: st.feedbackOn !== false,
+    reviewLink: /^https?:\/\/\S+$/i.test(String(st.reviewLink || '')) ? String(st.reviewLink).slice(0, 300) : '',
     // Game leaderboard: the prize for the #1 player ('' = no prize), and whether it resets daily or weekly.
     prize: String(st.prize || '').slice(0, 60),
     lbPeriod: st.lbPeriod === 'week' ? 'week' : 'day',
@@ -169,7 +172,7 @@ export function cleanCafe(d) {
     // A cafe that turned games off before the leaderboard switch existed keeps the leaderboard off too.
     games: d.games !== false,
     // WhatsApp bills and the customer club. Off until the YUNO admin switches it on for a cafe.
-    whatsapp: d.whatsapp === true, waiterDirect: d.waiterDirect === true,
+    whatsapp: d.whatsapp === true, waiterDirect: d.waiterDirect === true, waiterPay: d.waiterPay === true,
     leaderboard: d.leaderboard === undefined ? d.games !== false : d.leaderboard !== false,
     categories, menu, settings, brand: cleanBrand(d.brand),
     popular: Array.isArray(d.popular) ? d.popular.filter(x => typeof x === 'string').slice(0, 5) : [],

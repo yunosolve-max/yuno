@@ -1346,3 +1346,43 @@ body.g-open{overflow:hidden}
   .bill-items .bill-table td{padding:10px 4px}
   .bill-pay{flex:1;overflow:auto;padding-top:0}
 }
+
+/* Purchases calendar */
+.pcal{padding:14px}
+.pc-week,.pc-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.pc-week{margin-bottom:6px;text-align:center;font-size:12px;font-weight:700;color:var(--muted)}
+.pc-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:54px;padding:4px 2px;border-radius:14px;border:1px solid var(--hair);background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.pc-day b{font-size:15px;font-weight:700}
+.pc-day small{font-size:11px;font-weight:700;color:var(--violet-text);min-height:13px}
+.pc-day.has{background:var(--surface-2)}
+.pc-day.is-today{border-color:var(--ink)}
+.pc-day.is-sel{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}
+.pc-day.is-sel small{color:inherit}
+.pc-day:disabled{opacity:.35;cursor:default}
+.pl-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.pl-head h3{margin:0;margin-right:auto}
+.pl-total{font-size:22px;font-weight:700;letter-spacing:-.03em}
+.btn-ghost.sm,.btn.sm{padding:8px 12px;font-size:13px;min-height:0}
+.chips.quick{flex-wrap:wrap}
+@media (max-width:420px){.pc-day{min-height:48px}.pc-day small{font-size:10px}}
+
+/* Customer feedback (menu) and its summary (counter) */
+.fb-card{margin:12px 0;padding:18px;border-radius:26px;background:var(--surface);border:1px solid var(--hair);text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+.fb-h{font-size:20px;font-weight:600;letter-spacing:-.03em}
+.fb-sub{color:var(--muted);font-size:14px}
+.fb-stars{display:flex;gap:6px;justify-content:center}
+.fb-star{font-size:38px;line-height:1;background:none;border:0;padding:4px 6px;color:var(--hair-strong);cursor:pointer}
+.fb-star.on{color:#F5A623}
+.fb-text{width:100%;border-radius:16px;border:1px solid var(--hair-strong);background:var(--surface-2);color:var(--ink);font:inherit;padding:10px 12px;resize:vertical}
+.fb-panel .fb-avg{font-size:15px;margin-bottom:8px}
+.fb-panel .fb-avg b{font-size:30px;letter-spacing:-.04em}
+.stars-line{color:#F5A623;letter-spacing:1px}
+.fb-row{padding:10px 0;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:2px}
+.fb-row.low{border-left:3px solid var(--red);padding-left:10px}
+.fb-row p{margin:2px 0 0}
+
+/* Sold-out controls on the Menu tab */
+.so-bar{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.so-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.so-count{margin-right:auto;font-weight:700}
+.so-count.has{color:var(--red)}

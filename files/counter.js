@@ -35,7 +35,7 @@ const S = {
   view: VIEWS.includes(params.get('view')) ? params.get('view') : 'tables',
   pos: null, drafts: {}, posCat: 'all', posSearch: '', cartOpen: false, acceptMins: {},
   billsTab: 'today', reportDate: '', calMonth: '', monthDays: null, dayBills: null, photos: undefined, endHour: null, calOpen: false,
-  pMonth: '', exp: null, pDays: null, pBusy: false, pDraft: { name: '', amount: '', cat: 'stock', pay: 'cash', date: '', note: '', err: '' },
+  pMonth: '', pDay: '', menuSearch: '', menuOut: false, fbList: null, exp: null, pDays: null, pBusy: false, pDraft: { name: '', amount: '', cat: 'stock', pay: 'cash', date: '', note: '', err: '' },
   customers: null, custSeg: 'winback', custSearch: '', quickPhone: {}, reqAll: false, clubDraft: null, clubSaving: false, msgEdit: false, posterImg: undefined, posterBusy: false,
   // How the customer gets the bill. Remembered on this device. Only used when the WhatsApp feature is on.
   bill: { paper: ls.get('yuno:billPaper', true) !== false, wa: ls.get('yuno:billWa', false) === true },
@@ -301,7 +301,7 @@ function startCafe() {
     const h = S.cafe.settings.dayEndHour;
     if (S.phase !== 'ready') {
       S.phase = 'ready'; S.endHour = h; S.reportDate = today(); S.calMonth = S.reportDate.slice(0, 7);
-      S.pMonth = S.reportDate.slice(0, 7);
+      S.pMonth = S.reportDate.slice(0, 7); S.pDay = S.reportDate;
       keepAwake(); subscribeDay(); if (S.view === 'bills') subscribeMonth(); if (S.view === 'purchases') subscribePurchases();
       ensureSummaries().then(updatePopular);
     } else if (h !== S.endHour) {
@@ -654,7 +654,7 @@ function billsView() {
       '<div class="rep-cols"><section class="panel-lite"><h3>Bills</h3>' + billsList(bills) + '</section>' +
       '<section class="panel-lite"><h3>All items sold</h3>' + (r.top.length ? '<p class="muted chart-sub">' + plural(r.top.length, 'item') + ', ' + r.top.reduce((n, [, x]) => n + x.qty, 0) + ' sold in total</p><ul class="bill-rows">' + r.top.map(([n, x]) => '<li><span class="br-main"><b>' + esc(n) + '</b><span class="muted">' + x.qty + ' sold</span></span><span class="br-amt">' + rupee(x.amt) + '</span></li>').join('') + '</ul>' : '<p class="empty">No sales on this day.</p>') + '</section></div>';
   }
-  return '<div class="wrap page"><div class="sec-head"><h2>Bills and sales</h2></div><div class="sales-main">' + main + (isToday ? waitHtml() : '') + insightsHtml() + '</div></div>';
+  return '<div class="wrap page"><div class="sec-head"><h2>Bills and sales</h2></div><div class="sales-main">' + main + (isToday ? waitHtml() : '') + insightsHtml() + feedbackHtml() + '</div></div>';
 }
 
 /* ---------- Customers: three simple WhatsApp messages ----------
@@ -907,6 +907,26 @@ function customersView() {
 /* ---------- Purchases view: what the cafe spends, and the real profit ---------- */
 // Staff note what they buy (milk, tea leaves, gas, salaries). Profit = sales without GST minus purchases.
 let expUnsub = null, pdaysUnsub = null, expKey = '';
+/* ---------- Customer feedback (stars) ---------- */
+let fbUnsub = null;
+function subscribeFeedback() {
+  if (fbUnsub || !S.cafeId) return;
+  fbUnsub = onSnapshot(query(collection(db, 'cafes', S.cafeId, 'feedback'), orderBy('createdAt', 'desc'), limit(60)), snap => {
+    S.fbList = snap.docs.map(d => { const x = snapData(d); return { id: d.id, stars: Math.max(1, Math.min(5, parseInt(x.stars, 10) || 1)), text: typeof x.text === 'string' ? x.text.slice(0, 300) : '', table: parseInt(x.table, 10) || 0, at: toMs(x.createdAt) }; });
+    if (S.view === 'bills') render();
+  }, () => { S.fbList = []; if (S.view === 'bills') render(); });
+}
+function feedbackHtml() {
+  const L = S.fbList;
+  if (!S.cafe.settings.feedbackOn) return '';
+  if (!L) return '';
+  if (!L.length) return '<section class="panel-lite fb-panel"><h3>Customer feedback</h3><p class="empty">No feedback yet. After the food is served, customers can rate their visit on their phone.</p></section>';
+  const avg = L.reduce((a, x) => a + x.stars, 0) / L.length, low = L.filter(x => x.stars <= 3).length;
+  const bars = [5, 4, 3, 2, 1].map(n => { const c = L.filter(x => x.stars === n).length; return '<li><span>' + n + ' \u2605</span><span class="hb-track"><i style="width:' + Math.round(c / L.length * 100) + '%"></i></span><b>' + c + '</b></li>'; }).join('');
+  return '<section class="panel-lite fb-panel"><h3>Customer feedback</h3><p class="fb-avg"><b>' + avg.toFixed(1) + '</b> <span class="stars-line">' + '\u2605'.repeat(Math.round(avg)) + '</span> <span class="muted">from the last ' + plural(L.length, 'rating') + (low ? ', ' + low + ' low' : '') + '</span></p>' +
+    '<ul class="hbars">' + bars + '</ul><h4 class="form-sub">Latest comments</h4>' +
+    (L.filter(x => x.text || x.stars <= 3).slice(0, 15).map(x => '<div class="fb-row' + (x.stars <= 3 ? ' low' : '') + '"><span class="stars-line">' + '\u2605'.repeat(x.stars) + '</span><span class="muted">' + (x.table ? 'Table ' + x.table + ', ' : '') + (x.at ? fmtDateTime(x.at) : '') + '</span>' + (x.text ? '<p>' + esc(x.text) + '</p>' : '<p class="muted">No comment.</p>') + '</div>').join('') || '<p class="empty">No comments yet.</p>') + '</section>';
+}
 function stopPurchases() { if (expUnsub) { expUnsub(); expUnsub = null; } if (pdaysUnsub) { pdaysUnsub(); pdaysUnsub = null; } expKey = ''; }
 function normExp(id, d) {
   d = d || {};
@@ -952,22 +972,52 @@ function purchasesView() {
       '<div class="rep-card"><span class="stat-label">Sales without GST</span><span class="stat-num">' + rupee(net) + '</span></div>' +
       '<div class="rep-card"><span class="stat-label">Purchases</span><span class="stat-num">' + rupee(spent) + '</span><span class="stat-label">' + plural(list.length, 'entry') + '</span></div>' + drawer +
       byCat.map(([l, v]) => '<div class="rep-card"><span class="stat-label">' + esc(l) + '</span><span class="stat-num">' + rupee(v) + '</span></div>').join('') + '</div>';
-    rows = list.length ? '<ul class="bill-rows">' + list.map(e => '<li><span class="br-no">' + esc(pDayShort(e.day || t)) + '</span><span class="br-main"><b>' + esc(e.name) + '</b><span class="muted">' +
+    rows = '';
+  }
+  // Calendar: one box per day with what was bought that day. Tap a day to see or add its purchases.
+  const [cy, cm] = key.split('-').map(Number), nDays = new Date(cy, cm, 0).getDate(), lead = (new Date(cy, cm - 1, 1).getDay() + 6) % 7;
+  const perDay = {}; (list || []).forEach(e => { perDay[e.day] = (perDay[e.day] || 0) + e.amount; });
+  const compact = (n) => n >= 100000 ? (n / 100000).toFixed(1).replace(/\.0$/, '') + 'L' : n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(Math.round(n));
+  let cells = '';
+  for (let i2 = 0; i2 < lead; i2++) cells += '<span aria-hidden="true"></span>';
+  for (let d = 1; d <= nDays; d++) {
+    const k = key + '-' + String(d).padStart(2, '0'), amt = perDay[k] || 0, label = new Date(cy, cm - 1, d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }) + ', ' + (amt ? rupee(amt) + ' bought' : 'nothing bought');
+    cells += '<button type="button" class="pc-day' + (amt ? ' has' : '') + (k === S.pDay ? ' is-sel' : '') + (k === t ? ' is-today' : '') + '" data-action="p-day" data-day="' + k + '" aria-pressed="' + (k === S.pDay) + '" aria-label="' + esc(label) + '"' + (k > t ? ' disabled' : '') + '><b>' + d + '</b><small>' + (amt ? compact(amt) : '') + '</small></button>';
+  }
+  const cal = '<section class="panel-lite pcal"><div class="pc-week" aria-hidden="true">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => '<span>' + w + '</span>').join('') + '</div><div class="pc-grid">' + cells + '</div>' +
+    '<p class="fine left">Tap a day to see what you bought and add to that day. The small number is that day\u2019s spending.</p></section>';
+  // What is shown in the list: the picked day, or the whole month.
+  const shownList = list ? (S.pDay ? list.filter(e => e.day === S.pDay) : list) : [];
+  const shownTotal = shownList.reduce((a, e) => a + e.amount, 0);
+  const listTitle = S.pDay ? dayTitle(S.pDay) : 'Whole month';
+  const listHead = '<div class="pl-head"><h3>' + esc(listTitle) + '</h3><span class="pl-total">' + (list ? rupee(shownTotal) : '') + '</span>' +
+    (S.pDay ? '<button type="button" class="btn-ghost sm" data-action="p-day" data-day="">Show whole month</button>' : (isNow ? '<button type="button" class="btn-ghost sm" data-action="p-day" data-day="' + t + '">Today</button>' : '')) + '</div>';
+  if (list) {
+    rows = shownList.length ? '<ul class="bill-rows">' + shownList.map(e => '<li>' + (S.pDay ? '' : '<span class="br-no">' + esc(pDayShort(e.day || t)) + '</span>') + '<span class="br-main"><b>' + esc(e.name) + '</b><span class="muted">' +
       esc((EXP_CATS.find(c => c[0] === e.cat) || [, 'Other'])[1]) + ', ' + esc(PAY.find(p => p[0] === e.pay)[1]) + (e.note ? ', ' + esc(e.note) : '') + '</span></span><span class="br-amt">' + exactMoney(e.amount) + '</span>' +
       '<button type="button" class="mini" data-action="exp-del" data-id="' + esc(e.id) + '">Delete</button></li>').join('') + '</ul>'
-      : '<p class="empty">No purchases this month. Add what you buy (milk, tea leaves, gas) to see your real profit.</p>';
+      : '<p class="empty">' + (S.pDay ? 'Nothing bought on this day yet. Add it on the left.' : 'No purchases this month. Add what you buy (milk, tea leaves, gas) to see your real profit.') + '</p>';
   }
+  const quick = quickList();
+  const dateShown = D.date || S.pDay || t;
   const form = '<form id="exp-form" class="panel-lite" novalidate><h3>Add a purchase</h3>' +
+    (quick.length ? '<div class="field"><span>Bought this before? Tap it</span><div class="chips quick">' + quick.map((q, n) => '<button type="button" class="chip" data-action="exp-quick" data-i="' + n + '">' + esc(q.name) + (q.amount ? ' ' + rupee(q.amount) : '') + '</button>').join('') + '</div></div>' : '') +
     '<div class="row"><label class="field"><span>What did you buy?</span><input class="input" name="name" data-key="exp-name" maxlength="60" autocomplete="off" placeholder="Milk, 10 litres" value="' + esc(D.name) + '"></label>' +
     '<label class="field"><span>Amount paid</span><input class="input" name="amount" data-key="exp-amount" inputmode="decimal" autocomplete="off" placeholder="0" value="' + esc(D.amount) + '"></label></div>' +
     '<div class="field"><span>Type</span><div class="chips">' + EXP_CATS.map(([k, l]) => '<button type="button" class="chip" data-action="exp-cat" data-c="' + k + '" aria-pressed="' + (D.cat === k) + '">' + l + '</button>').join('') + '</div></div>' +
     '<div class="field"><span>Paid by</span><div class="chips">' + PAY.map(([k, l]) => '<button type="button" class="chip" data-action="exp-pay" data-p="' + k + '" aria-pressed="' + (D.pay === k) + '">' + l + '</button>').join('') + '</div></div>' +
-    '<div class="row"><label class="field"><span>Date</span><input class="input" type="date" name="date" data-key="exp-date" max="' + t + '" value="' + esc(D.date || t) + '"></label>' +
+    '<div class="row"><label class="field"><span>Date</span><input class="input" type="date" name="date" data-key="exp-date" max="' + t + '" value="' + esc(dateShown) + '"></label>' +
     '<label class="field"><span>Note (optional)</span><input class="input" name="note" data-key="exp-note" maxlength="100" autocomplete="off" value="' + esc(D.note) + '"></label></div>' +
     (D.err ? '<p class="err" role="alert">' + esc(D.err) + '</p>' : '') +
     '<button class="btn-primary inline" type="submit"' + (S.pBusy ? ' disabled' : '') + '>' + (S.pBusy ? 'Saving\u2026' : 'Save purchase') + '</button></form>';
-  return '<div class="wrap page"><div class="sec-head"><h2>Purchases and profit</h2></div><div class="sales-main">' + head + cards +
-    '<div class="rep-cols">' + form + '<section class="panel-lite"><h3>Purchases</h3>' + rows + '</section></div></div></div>';
+  return '<div class="wrap page"><div class="sec-head"><h2>Purchases and profit</h2></div><div class="sales-main">' + head + cards + cal +
+    '<div class="rep-cols">' + form + '<section class="panel-lite">' + listHead + rows + '</section></div></div></div>';
+}
+// What the cafe buys most often, so a repeat purchase is one tap. Uses this month's entries.
+function quickList() {
+  const m = new Map();
+  (S.exp || []).forEach(e => { const k = e.name.toLowerCase(); const x = m.get(k) || { name: e.name, amount: e.amount, cat: e.cat, pay: e.pay, n: 0 }; x.n++; m.set(k, x); });
+  return [...m.values()].sort((a, b) => b.n - a.n).slice(0, 8);
 }
 async function savePurchase() {
   const D = S.pDraft; if (S.pBusy) return;
@@ -982,21 +1032,31 @@ async function savePurchase() {
     await addDoc(collection(db, 'cafes', S.cafeId, 'expenses'), data);
     D.name = ''; D.amount = ''; D.note = '';
     if (day.slice(0, 7) !== S.pMonth) { S.pMonth = day.slice(0, 7); subscribePurchases(); }
+    S.pDay = day; D.date = day;
     toast('Purchase saved: ' + rupee(amount) + '.');
   } catch (e) {
     D.err = e && e.code === 'permission-denied' ? 'Not allowed yet. Publish the new firestore.rules in Firebase, then try again.' : 'Couldn\u2019t save. Check your internet and try again.';
   }
   S.pBusy = false; render();
+  if (!D.err) { const n = $('#exp-form [name="name"]'); if (n) n.focus(); }
 }
 
 /* ---------- Menu view ---------- */
+// Quick controls for running out of food: how many are sold out, a search box, and one tap to bring everything back for the next day.
+function soldOutBar() {
+  const out = S.cafe.menu.filter(m => !m.available).length;
+  return '<div class="so-bar"><div class="so-top"><span class="so-count' + (out ? ' has' : '') + '">' + (out ? plural(out, 'item') + ' sold out' : 'Everything is available') + '</span>' +
+    (out ? '<button type="button" class="btn btn-soft sm" data-action="so-filter" aria-pressed="' + S.menuOut + '">' + (S.menuOut ? 'Show all items' : 'Show only sold out') + '</button><button type="button" class="btn btn-soft sm" data-action="so-reset">Bring all back</button>' : '') + '</div>' +
+    '<input class="input" id="menu-search" data-key="menu-search" placeholder="Search a dish to mark it sold out" autocomplete="off" value="' + esc(S.menuSearch) + '"></div>';
+}
 function menuView() {
   const c = S.cafe;
   let h = '<div class="wrap page"><div class="sec-head"><h2>Menu</h2><button type="button" class="btn-ghost" data-action="add-cat">Add category</button></div>' +
-    '<p class="muted" style="margin:-4px 0 14px">Switch an item off when it runs out. It shows as sold out everywhere right away.</p>';
+    '<p class="muted" style="margin:-4px 0 12px">Switch an item off when it runs out. It shows as sold out for customers right away.</p>' + soldOutBar();
   if (!c.categories.length) return h + '<p class="empty">No categories yet. Add one to start your menu.</p></div>';
   return h + '<div class="madmin">' + c.categories.map(cat => {
-    const items = c.menu.filter(m => m.cat === cat.id);
+    const q = S.menuSearch.trim().toLowerCase(), items = c.menu.filter(m => m.cat === cat.id && (!q || m.name.toLowerCase().includes(q)) && (!S.menuOut || !m.available));
+    if ((q || S.menuOut) && !items.length) return '';
     return '<section><h3 class="cat-h">' + esc(cat.name) + '<button type="button" class="btn-ghost" data-action="edit-cat" data-id="' + esc(cat.id) + '">Rename</button></h3>' +
       '<ul class="mlist">' + (items.length ? items.map(m =>
         '<li><span class="vegmark' + (m.veg ? '' : ' nonveg') + '" role="img" aria-label="' + (m.veg ? 'Vegetarian' : 'Non-vegetarian') + '"></span>' +
@@ -1040,6 +1100,9 @@ function settingsView() {
     '<label class="field"><span>GSTIN</span><input class="input" name="gstin" maxlength="20" value="' + esc(st.gstin) + '" placeholder="Leave empty if none"></label></div>' +
     '<div class="row"><label class="field"><span>Bill printer paper</span><select name="paper"><option value="80"' + (st.paper === '80' ? ' selected' : '') + '>80 mm</option><option value="58"' + (st.paper === '58' ? ' selected' : '') + '>58 mm</option></select></label>' +
     '<label class="field"><span>Message on bill</span><input class="input" name="footer" maxlength="80" value="' + esc(st.footer) + '"></label></div>' +
+    '<h3 class="form-sub">Customer feedback</h3>' +
+    '<label class="check"><input type="checkbox" name="feedbackOn"' + (st.feedbackOn ? ' checked' : '') + '><span>Ask customers to rate their food with stars after it is served</span></label>' +
+    '<label class="field"><span>Your Google review link <span class="muted">(optional)</span></span><input class="input" name="reviewLink" maxlength="300" inputmode="url" autocomplete="off" value="' + esc(st.reviewLink) + '" placeholder="https://g.page/r/..."><small>Customers who give 4 or 5 stars see a button to rate you on Google. Low ratings only come to you.</small></label>' +
     '<h3 class="form-sub">Sales day and unpaid tables</h3>' +
     '<div class="row"><label class="field"><span>Sales day ends at</span><select name="dayEndHour">' + [0, 1, 2, 3, 4, 5, 6].map(h => '<option value="' + h + '"' + (st.dayEndHour === h ? ' selected' : '') + '>' + (h === 0 ? '12 AM (midnight)' : h + ' AM') + '</option>').join('') + '</select><small>Pick a time after you close. Late-night sales then count for the right day.</small></label>' +
     '<label class="field"><span>Warn if a table hasn\u2019t paid after</span><select name="unpaidMins">' + [0, 10, 15, 20, 30, 45, 60].map(m => '<option value="' + m + '"' + (st.unpaidMins === m ? ' selected' : '') + '>' + (m ? m + ' minutes' : 'Don\u2019t warn') + '</option>').join('') + '</select><small>Counted from when the food is ready or served.</small></label></div>' +
@@ -1409,7 +1472,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-action]'); if (!t) return;
   const a = t.dataset.action, id = t.dataset.id, d = S.dialog;
   switch (a) {
-    case 'view': S.view = t.dataset.v; S.pos = S.view === 'pos' ? S.pos : null; S.settingsDirty = false; closeCal(); if (S.view === 'bills') subscribeMonth(); if (S.view === 'purchases') subscribePurchases(); render(); window.scrollTo(0, 0); break;
+    case 'view': S.view = t.dataset.v; S.pos = S.view === 'pos' ? S.pos : null; S.settingsDirty = false; closeCal(); if (S.view === 'bills') { subscribeMonth(); subscribeFeedback(); } if (S.view === 'purchases') subscribePurchases(); render(); window.scrollTo(0, 0); break;
     case 'cal-toggle': S.calOpen = !S.calOpen; if (S.calOpen) subscribeMonth(); render(); break;
     case 'pick-day': S.reportDate = t.dataset.day; S.calOpen = false; subscribeDayBills(); render(); break;
     case 'cal-prev': case 'cal-next': {
@@ -1526,6 +1589,8 @@ document.addEventListener('click', async e => {
     case 'copy-kitchen': try { await navigator.clipboard.writeText(kitchenLink()); toast('Kitchen link copied.'); } catch (err) { toast(kitchenLink()); } break;
     case 'toggle-repeat': S.alarmRepeat = !S.alarmRepeat; ls.set('yumotap:alarmRepeat', S.alarmRepeat); t.setAttribute('aria-checked', String(S.alarmRepeat)); break;
     case 'toggle-accepting': { const next = !S.cafe.acceptingOrders; t.setAttribute('aria-checked', String(next)); writeCafe({ acceptingOrders: next }, next ? 'Phone orders are on.' : 'Phone orders are paused.').catch(() => {}); break; }
+    case 'so-filter': S.menuOut = !S.menuOut; render(); break;
+    case 'so-reset': { const menu = S.cafe.menu.map(m => Object.assign({}, m, { available: true })); writeCafe({ menu }, 'Everything is available again.').catch(() => {}); S.menuOut = false; break; }
     case 'toggle-item': { const menu = S.cafe.menu.map(m => m.id === id ? Object.assign({}, m, { available: !m.available }) : m); const it = menu.find(m => m.id === id); writeCafe({ menu }, it ? it.name + (it.available ? ' is back on.' : ' is sold out.') : '').catch(() => {}); break; }
     case 'add-item': loadPhotos(); openDialog({ type: 'item', isNew: true, item: { id: newId(), name: '', desc: '', price: '', veg: true, cat: t.dataset.cat, available: true, spice: -1, allergens: [] } }); break;
     case 'edit-item': { const m = S.cafe.menu.find(x => x.id === id); if (m) { loadPhotos(); openDialog({ type: 'item', isNew: false, item: Object.assign({}, m, { allergens: (m.allergens || []).slice() }) }); } break; }
@@ -1554,7 +1619,9 @@ document.addEventListener('click', async e => {
       try { await writeCafe({ categories: S.cafe.categories.filter(c => c.id !== d.cat.id && c.id !== '_more') }, 'Category deleted.'); closeDialog(); } catch (err) { d.busy = false; renderDialog(); }
       break;
     }
-    case 'p-month': { const k = pShift(S.pMonth, parseInt(t.dataset.d, 10)); if (k <= today().slice(0, 7)) { S.pMonth = k; subscribePurchases(); render(); } break; }
+    case 'p-month': { const k = pShift(S.pMonth, parseInt(t.dataset.d, 10)); if (k <= today().slice(0, 7)) { S.pMonth = k; S.pDay = k === today().slice(0, 7) ? today() : ''; S.pDraft.date = S.pDay; subscribePurchases(); render(); } break; }
+    case 'p-day': { S.pDay = t.dataset.day === S.pDay && t.dataset.day ? '' : t.dataset.day; S.pDraft.date = S.pDay; S.pDraft.err = ''; render(); break; }
+    case 'exp-quick': { const q = quickList()[parseInt(t.dataset.i, 10)]; if (q) { Object.assign(S.pDraft, { name: q.name, amount: String(q.amount), cat: q.cat, pay: q.pay, err: '' }); render(); const a = $('#exp-form [name="amount"]'); if (a) { a.focus(); a.select(); } } break; }
     case 'exp-cat': S.pDraft.cat = t.dataset.c; render(); break;
     case 'exp-pay': S.pDraft.pay = t.dataset.p; render(); break;
     case 'exp-del': {
@@ -1617,6 +1684,7 @@ document.addEventListener('input', e => {
   if (t.id === 'q-phone' && S.pos) S.quickPhone[S.pos.key] = t.value;
   if (t.closest && t.closest('#club-form') && t.name && S.clubDraft) { S.clubDraft[t.name] = t.type === 'checkbox' ? t.checked : (NUMF.includes(t.name) ? parseInt(t.value, 10) : t.value); refreshClubPreviews(); return; }
   if (t.id === 'c-search') { S.custSearch = t.value; render(); }
+  if (t.id === 'menu-search') { S.menuSearch = t.value; render(); }
   if (t.id === 'draft-name' && S.pos) draftFor(S.pos.key).name = t.value;
   if (d) {
     if (t.id === 'd-discount') { d.discount = t.value; renderDialog(); }
@@ -1693,7 +1761,10 @@ document.addEventListener('submit', async e => {
     if (!(tables >= 1 && tables <= 100)) { toast('Tables must be between 1 and 100.'); return; }
     if (!(prepMins >= 1 && prepMins <= 120)) { toast('Preparation time must be 1 to 120 minutes.'); return; }
     if (!(gstPct >= 0 && gstPct <= 28)) { toast('GST must be between 0 and 28%.'); return; }
+    const reviewLink = String(f.reviewLink.value || '').trim();
+    if (reviewLink && !/^https?:\/\/\S+$/i.test(reviewLink)) { toast('The Google review link must start with https://'); return; }
     const settings = Object.assign({}, S.cafe.settings, {
+      feedbackOn: f.feedbackOn.checked, reviewLink: reviewLink.slice(0, 300),
       prepMins, gstPct, address: f.address.value.trim().slice(0, 120), phone: f.phone.value.trim().slice(0, 30), gstin: f.gstin.value.trim().toUpperCase().slice(0, 20), footer: f.footer.value.trim().slice(0, 80), paper: f.paper.value === '58' ? '58' : '80',
       dayEndHour: Math.max(0, Math.min(6, parseInt(f.dayEndHour.value, 10) || 0)), unpaidMins: Math.max(0, Math.min(120, parseInt(f.unpaidMins.value, 10) || 0)),
       prize: f.prize ? f.prize.value.trim().slice(0, 60) : S.cafe.settings.prize, lbPeriod: f.lbPeriod ? (f.lbPeriod.value === 'week' ? 'week' : 'day') : S.cafe.settings.lbPeriod

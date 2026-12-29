@@ -223,6 +223,11 @@ opening the waiter screen straight away.
 ## Version 5 changes (December 2026)
 - **Background colour per cafe:** admin page > the cafe's card > *Logo and colours* > *Background colour*. Pick a ready colour or any colour. It paints the customer menu, counter, kitchen, waiter screen and poster of that cafe only. *YUNO normal* switches it off.
 - **Reset sales:** admin page > the cafe's card > *Reset sales*. Clears bills, daily totals and bill numbers (and finished orders). Optional: purchases, customer list. Menu, tables, logins and settings stay. Open orders stay. You type the cafe's web name to confirm.
-- **Waiter screen is order taking only:** no bill, no payment buttons, no phone box. The counter collects payment. Optional admin switch *Waiter orders go straight to the kitchen* skips the accept step.
+- **Waiter screen is order taking only by default.** Two admin switches per cafe: *Waiters can collect payment* (off by default; when on, waiters see the bill and Cash/UPI/Card buttons) and *Waiter orders go straight to the kitchen* (skips the accept step).
 - **Three WhatsApp messages** (Customers tab): 1 Bill message, 2 Visit again, 3 Offer. Each shows exactly what is sent, with *Change the words*. Visit again goes to customers away for the days you pick; Offer goes once to every customer (change the offer and everyone can get it again); an optional poster goes with the offer. WhatsApp is still tap-to-send.
 - **Publish `firestore.rules` again in Firebase** (waiter permissions were reduced; new customer fields added).
+
+## Also in version 5
+- **Purchases calendar:** Counter > Purchases shows a month calendar. Each day shows what was bought that day. Tap a day to see its purchases and add to that day (the date box follows it). *Show whole month* lists everything. Items you buy often show as tap-to-fill buttons.
+- **Customer feedback:** after their food is served, customers see 1 to 5 stars and an optional comment on their phone. The counter shows the average, a bar for each star and the latest comments under *Bills and sales*. In *Settings* you can switch it off and add your Google review link: customers who give 4 or 5 stars see a "Rate us on Google" button; low ratings only reach you. (New rule in `firestore.rules`: publish it.)
+- **Sold-out controls:** Counter > Menu shows how many items are sold out, a search box, *Show only sold out* and *Bring all back* (one tap for the next morning).

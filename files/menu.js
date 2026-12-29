@@ -152,6 +152,39 @@ function payPanel() {
   return '<section class="pay-card"><p class="pay-k">Your bill</p><p class="pay-amt">' + rupee(amount) + '</p><p class="pay-msg">Please pay at the counter before you leave. Thank you!</p></section>';
 }
 
+/* ---------- Feedback ---------- */
+// After the food is served the customer can leave 1 to 5 stars and a short comment. Only the cafe sees it.
+// Happy customers (4 or 5 stars) are offered the cafe's Google review link, if the cafe added one.
+const fbKey = (id) => 'yuno:fb:' + cafeId + ':' + id;
+function feedbackPanel() {
+  const c = S.cafe; if (!c || c.settings.feedbackOn === false || S.demo) return '';
+  const o = myOrders().find(x => x.status === 'served' && !ls.get(fbKey(x.id), false));
+  const f = S.fb;
+  if (f && f.sent) {
+    return '<section class="fb-card"><p class="fb-h">Thank you!</p><p class="fb-sub">' + (f.stars >= 4 ? 'We are happy you enjoyed it.' : 'We are sorry it wasn\u2019t perfect. The cafe will read your note.') + '</p>' +
+      (f.stars >= 4 && c.settings.reviewLink ? '<a class="btn-primary inline" href="' + esc(c.settings.reviewLink) + '" target="_blank" rel="noopener">Rate us on Google</a>' : '') + '</section>';
+  }
+  if (!o) return '';
+  const stars = f && f.oid === o.id ? f.stars : 0;
+  return '<section class="fb-card" aria-label="Rate your visit"><p class="fb-h">How was your food?</p><div class="fb-stars" role="group" aria-label="Stars">' +
+    [1, 2, 3, 4, 5].map(n => '<button type="button" class="fb-star' + (n <= stars ? ' on' : '') + '" data-action="fb-star" data-n="' + n + '" data-oid="' + esc(o.id) + '" aria-label="' + n + (n === 1 ? ' star' : ' stars') + '" aria-pressed="' + (n === stars) + '">\u2605</button>').join('') + '</div>' +
+    (stars ? '<textarea class="fb-text" id="fb-text" maxlength="300" rows="2" placeholder="Anything to tell us? (optional)">' + esc(f.text || '') + '</textarea><button type="button" class="btn-primary inline" data-action="fb-send"' + (f.busy ? ' disabled' : '') + '>' + (f.busy ? 'Sending\u2026' : 'Send') + '</button>' : '') + '</section>';
+}
+async function sendFeedback() {
+  const f = S.fb; if (!f || !f.stars || f.busy) return;
+  const t = document.getElementById('fb-text'); if (t) f.text = t.value;
+  f.busy = true; render();
+  try {
+    const { db, collection, addDoc, serverTimestamp } = await FB();
+    const data = { stars: f.stars, createdAt: serverTimestamp() };
+    const text = String(f.text || '').trim().slice(0, 300); if (text) data.text = text;
+    if (S.table) data.table = S.table;
+    await addDoc(collection(db, 'cafes', cafeId, 'feedback'), data);
+    ls.set(fbKey(f.oid), true); S.fb = { sent: true, stars: f.stars };
+  } catch (e) { f.busy = false; toast('That didn\u2019t send. Please try again.'); }
+  render();
+}
+
 /* ---------- Food photos ---------- */
 // All of a cafe's photos are in one small record. The phone keeps a copy and only downloads
 // again when the cafe changes a photo, so repeat scans cost nothing.
@@ -347,7 +380,7 @@ function renderMain() {
       if (active) h += '<div class="cartbar"><button type="button" class="trackbtn" data-action="show-status" data-key="track"><span>Order ' + shortCode(active.id) + ' is ' + SHORT[active.status] + '</span><span class="cb-go">Track</span></button></div>';
     }
   } else {
-    h += '<div class="status" aria-live="polite">' + payPanel() + mine.slice(0, 3).map(statusCard).join('') +
+    h += '<div class="status" aria-live="polite">' + payPanel() + feedbackPanel() + mine.slice(0, 3).map(statusCard).join('') +
       ((c.games || c.leaderboard) && mine.some(o => ['new', 'preparing', 'ready'].includes(o.status)) ? '<button type="button" class="games-banner" data-action="games"><span class="gb-ico">' + GAME_ICON + '</span><span><b>Play while you wait</b> ' + (c.leaderboard && c.games ? 'Tea Stack, Chai Rush, quiz and more. Get on the cafe leaderboard!' : c.leaderboard ? 'Tea Stack and Chai Rush. Get on the cafe leaderboard!' : 'Quiz, memory match and more.') + '</span></button>' : '') +
       (canOrder()
         ? '<div class="st-btns"><button type="button" class="btn-primary" data-action="more" data-key="more">Order more food</button><button type="button" class="btn-soft" data-action="call" data-key="call2">Call a waiter</button></div>'
@@ -515,6 +548,8 @@ document.addEventListener('click', e => {
     case 'more': S.view = 'menu'; render(); window.scrollTo(0, 0); break;
     case 'call': callWaiter(); break;
     case 'dish': openDish(id, t); break;
+    case 'fb-star': { const tx = document.getElementById('fb-text'); S.fb = Object.assign({}, S.fb, { oid: t.dataset.oid, stars: parseInt(t.dataset.n, 10) || 0 }); if (tx) S.fb.text = tx.value; render(); break; }
+    case 'fb-send': sendFeedback(); break;
     case 'games': if (S.overlay) { S.overlay = null; renderOverlay(); } openGames(); break;
     case 'reorder': if (!canOrder()) break; { lastOrder().forEach(x => { S.cart[x.id] = Math.min(20, (S.cart[x.id] || 0) + x.qty); }); refreshCart(true); toast('Added your last order. Change anything you like.'); break; }
     case 'hlang': S.hLang = t.dataset.l === 'ml' ? 'ml' : 'en'; S.hAnswer = null; if (helper) helper.stopSpeaking(); withFocus(renderOverlay); break;
