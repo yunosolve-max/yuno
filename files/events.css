@@ -68,3 +68,19 @@ textarea.input{min-height:84px}
 @media (min-width:640px){h1{font-size:44px}.wrap{padding:34px 24px}.stat b{font-size:36px}.stats{grid-template-columns:repeat(4,1fr)}.stat,.stat:nth-child(odd),.stat:nth-child(even){padding:18px 16px;border-right:1px solid var(--rule)}.stat:first-child{padding-left:0}.stat:last-child{border-right:0}#sheet{align-items:center}.sheet{border-radius:12px}}
 @media (min-width:1000px){.wrap,.top{max-width:860px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* v6.1 look: ledger rows, bigger display type, press feedback */
+h1{font-size:clamp(36px,9vw,56px);line-height:1.02;letter-spacing:-.025em}
+.login h1{margin:10px 0 6px}
+.login .kicker:first-child{text-transform:none;letter-spacing:.02em}
+.item.ev{display:flex;gap:16px;align-items:flex-start;transition:background .15s}
+.item.ev:hover{background:rgba(31,90,60,.05)}
+.evbody{flex:1;min-width:0}
+.dateblock{width:56px;flex:none;border-right:1px solid var(--rule);padding-right:14px;text-align:right}
+.dateblock b{display:block;font:500 34px/1 var(--serif);color:var(--accent)}
+.dateblock i{display:block;font-style:normal;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-top:4px}
+.btn,.chip{transition:transform .08s,background .15s}
+.btn:active,.chip:active{transform:scale(.98)}
+.stat b{color:var(--accent)}
+.top{border-bottom:1px solid var(--ink)}
+h2{font-size:24px}

@@ -17,6 +17,7 @@ const T = {
   resetNeedEmail: ['Type your email above first. Staff with only a phone number should ask the owner.', 'ആദ്യം ഇമെയിൽ ടൈപ്പ് ചെയ്യുക. ഫോൺ നമ്പർ മാത്രമുള്ളവർ ഉടമയോട് ചോദിക്കുക.'],
   loginBad: ['Wrong phone/email or password.', 'ഫോൺ/ഇമെയിൽ അല്ലെങ്കിൽ പാസ്‌വേഡ് തെറ്റാണ്.'],
   noAccess: ['This login is not linked to a business yet. Ask your owner.', 'ഈ ലോഗിൻ ഒരു ബിസിനസ്സുമായി ബന്ധിപ്പിച്ചിട്ടില്ല. ഉടമയോട് ചോദിക്കുക.'],
+  rulesOld: ['Access is blocked. The YUNO admin must publish the latest Firestore rules (firestore.rules) in Firebase, then try again.', 'പ്രവേശനം തടഞ്ഞു. YUNO അഡ്മിൻ ഏറ്റവും പുതിയ Firestore റൂൾസ് Firebase ൽ പബ്ലിഷ് ചെയ്യണം.'],
   signout: ['Sign out', 'ലോഗൗട്ട്'], home: ['Home', 'ഹോം'], events: ['Events', 'പരിപാടികൾ'], staff: ['Staff', 'സ്റ്റാഫ്'], salary: ['Salary', 'ശമ്പളം'],
   more: ['More', 'കൂടുതൽ'], work: ['My work', 'എന്റെ ജോലി'], mypay: ['My pay', 'എന്റെ ശമ്പളം'],
   upcoming: ['Upcoming events', 'വരുന്ന പരിപാടികൾ'], staffCount: ['Active staff', 'സ്റ്റാഫ്'], toPay: ['Salary to pay', 'കൊടുക്കാനുള്ള ശമ്പളം'], attn: ['Needs attention', 'ശ്രദ്ധിക്കുക'],
@@ -83,12 +84,14 @@ export function loginEmail(v) {
 }
 const waLink = (phone, msg) => 'https://wa.me/91' + ph10(phone) + '?text=' + encodeURIComponent(msg);
 const val = (f, n) => (f.elements[n] ? String(f.elements[n].value) : '');
-const link = () => location.origin + '/events';
+const link = () => location.origin + '/events.html';
 
 let helperAuth = null;
 const maker = () => helperAuth || (helperAuth = getAuth(initializeApp(firebaseConfig, 'uno-maker')));
 
 // ---------- state ----------
+let hintName = '';
+try { hintName = (new URLSearchParams(location.search).get('n') || '').slice(0, 60); } catch (x) {}
 const S = { phase: 'auth', user: null, me: null, bizName: '', members: [], events: [], att: [], pays: [], tab: 'home', detail: null, err: '', busy: false };
 let subs = [];
 const stop = () => { subs.forEach(u => { try { u(); } catch (e) {} }); subs = []; };
@@ -155,7 +158,7 @@ async function enter(u) {
     S.me = Object.assign({ biz }, m.data());
     S.tab = isOwner() ? 'home' : isSup() ? 'events' : 'work'; S.detail = null; closeSheet();
     S.phase = 'app'; startSubs(); render();
-  } catch (e) { S.phase = 'offline'; render(); }
+  } catch (e) { S.phase = e && e.code === 'permission-denied' ? 'rules' : 'offline'; render(); }
 }
 onAuthStateChanged(auth, u => { if (!u) { stop(); S.user = null; S.me = null; S.phase = 'login'; render(); } else enter(u); });
 
@@ -165,7 +168,7 @@ function top() {
     '<span class="lang" role="group" aria-label="' + esc(t('language')) + '"><button data-act="lang" data-v="en" aria-pressed="' + (lang === 'en') + '">EN</button><button data-act="lang" data-v="ml" aria-pressed="' + (lang === 'ml') + '">മല</button></span></header>';
 }
 function loginView() {
-  return top() + '<div class="login"><h1>' + esc(PRODUCT) + '</h1><p class="kicker">' + esc(t('signin')) + '</p><hr class="rule">' +
+  return top() + '<div class="login"><p class="kicker">' + esc(PRODUCT) + '</p><h1>' + esc(hintName || t('signin')) + '</h1><p class="kicker">' + esc(hintName ? t('signin') : '') + '</p><hr class="rule">' +
     '<form id="login" novalidate><label class="field"><span>' + esc(t('loginId')) + '</span><input class="input" name="id" autocomplete="username" inputmode="email" autocapitalize="off" required></label>' +
     '<label class="field"><span>' + esc(t('password')) + '</span><input class="input" type="password" name="pw" autocomplete="current-password" required></label>' +
     (S.err ? '<p class="err" role="alert">' + esc(S.err) + '</p>' : '') +
@@ -187,6 +190,7 @@ function render() {
   if (S.phase === 'auth' || S.phase === 'loading') { app.innerHTML = '<p class="loading">…</p>'; return; }
   if (S.phase === 'login') { app.innerHTML = loginView(); return; }
   if (S.phase === 'noaccess') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('noAccess')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
+  if (S.phase === 'rules') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('rulesOld')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
   if (S.phase === 'offline') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('offline')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
   let body = '';
   if (S.detail) body = detailView(S.detail);
@@ -201,10 +205,10 @@ function render() {
 }
 const statusTag = s => '<span class="tag ' + (s === 'confirmed' ? 'ok' : s === 'cancelled' ? 'bad' : 'mute') + '">' + esc(t(s)) + '</span>';
 function eventRow(e) {
-  const c = counts(e);
-  return '<li><button class="item" data-act="open" data-id="' + esc(e.id) + '"><span class="t">' + esc(e.client) + statusTag(e.status) + (e.changes && e.changes.length && live(e) ? '<span class="tag warn">' + esc(t('changed')) + '</span>' : '') + '</span>' +
-    '<span class="s">' + esc(fd(e.date)) + (e.time ? ' · ' + esc(e.time) : '') + (e.venue ? ' · ' + esc(e.venue) : '') + '</span>' +
-    '<span class="s">' + esc(t('guests')) + ' ' + (Number(e.guests) || 0) + ' · ' + esc(t('staff')) + ' ' + c.accepted + '/' + (Number(e.staffNeeded) || 0) + '</span></button></li>';
+  const c = counts(e), dt = new Date(e.date + 'T00:00:00'), mo = isNaN(dt) ? '' : dt.toLocaleDateString(lang === 'ml' ? 'ml-IN' : 'en-IN', { month: 'short' });
+  return '<li><button class="item ev" data-act="open" data-id="' + esc(e.id) + '"><span class="dateblock"><b>' + (isNaN(dt) ? '' : dt.getDate()) + '</b><i>' + esc(mo) + '</i></span><span class="evbody"><span class="t">' + esc(e.client) + statusTag(e.status) + (e.changes && e.changes.length && live(e) ? '<span class="tag warn">' + esc(t('changed')) + '</span>' : '') + '</span>' +
+    '<span class="s">' + (e.time ? esc(e.time) + ' · ' : '') + (e.venue ? esc(e.venue) : '') + '</span>' +
+    '<span class="s">' + esc(t('guests')) + ' ' + (Number(e.guests) || 0) + ' · ' + esc(t('staff')) + ' ' + c.accepted + '/' + (Number(e.staffNeeded) || 0) + '</span></span></button></li>';
 }
 function attention() {
   const out = [], td = today(), wk = addDays(td, 7);
