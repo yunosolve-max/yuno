@@ -375,7 +375,7 @@ async function deleteCafe(slug, progress) {
 function renderBizs() {
   const el = $('#biz-list'); if (!el) return;
   el.innerHTML = S.bizs.length ? '<ul class="staff-list">' + S.bizs.map(b => '<li><span><b>' + esc(b.name || b.id) + '</b><br><span class="muted">' + esc(b.id) + ' \u00B7 owner ' + esc(b.ownerEmail || '') + '</span></span>' +
-    '<span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><a class="btn-primary inline" target="_blank" rel="noopener" href="/events.html?b=' + encodeURIComponent(b.id) + '&n=' + encodeURIComponent(b.name || b.id) + '">Open</a>' +
+    '<span style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><a class="btn-primary inline" target="_blank" rel="noopener" href="/events?b=' + encodeURIComponent(b.id) + '&n=' + encodeURIComponent(b.name || b.id) + '">Open</a>' +
     '<button type="button" class="btn-ghost" data-action="copy-biz" data-slug="' + esc(b.id) + '" data-name="' + esc(b.name || b.id) + '">Copy link</button>' +
     '<button type="button" class="btn-ghost" data-action="del-biz" data-slug="' + esc(b.id) + '"' + (S.bizBusy[b.id] ? ' disabled' : '') + '>' + (S.bizBusy[b.id] ? 'Deleting\u2026' : 'Delete') + '</button></span></li>').join('') + '</ul>' : '<p class="empty">No catering business yet. Add one on the right.</p>';
 }
@@ -408,7 +408,7 @@ document.addEventListener('click', async e => {
   if (t.dataset.action === 'signout') { await signOut(auth); toast('Signed out.'); }
   if (t.dataset.action === 'retry') { location.reload(); return; }
   if (t.dataset.action === 'copy-biz') {
-    const url = location.origin + '/events.html?b=' + encodeURIComponent(t.dataset.slug) + '&n=' + encodeURIComponent(t.dataset.name);
+    const url = location.origin + '/events?b=' + encodeURIComponent(t.dataset.slug) + '&n=' + encodeURIComponent(t.dataset.name);
     try { await navigator.clipboard.writeText(url); toast('Link copied. Send it to the owner.'); } catch (err) { window.prompt('Copy this link:', url); }
     return;
   }

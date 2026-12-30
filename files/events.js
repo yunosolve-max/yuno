@@ -84,7 +84,7 @@ export function loginEmail(v) {
 }
 const waLink = (phone, msg) => 'https://wa.me/91' + ph10(phone) + '?text=' + encodeURIComponent(msg);
 const val = (f, n) => (f.elements[n] ? String(f.elements[n].value) : '');
-const link = () => location.origin + '/events.html';
+const link = () => location.origin + '/events';
 
 let helperAuth = null;
 const maker = () => helperAuth || (helperAuth = getAuth(initializeApp(firebaseConfig, 'uno-maker')));
