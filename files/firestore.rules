@@ -154,6 +154,85 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // ---------------- YUNO Events (catering businesses) ----------------
+    function cmDoc(biz) { return get(/databases/$(database)/documents/caterers/$(biz)/members/$(request.auth.uid)); }
+    function memberOf(biz) {
+      return signedIn() && exists(/databases/$(database)/documents/caterers/$(biz)/members/$(request.auth.uid)) && cmDoc(biz).data.active == true;
+    }
+    function roleIs(biz, r) { return memberOf(biz) && cmDoc(biz).data.role == r; }
+    function bizOwner(biz) { return isAdmin() || roleIs(biz, 'owner'); }
+    function bizEvent(biz, id) { return get(/databases/$(database)/documents/caterers/$(biz)/events/$(id)).data; }
+    function bizMemberWage(biz, uid) { return get(/databases/$(database)/documents/caterers/$(biz)/members/$(uid)).data.wage; }
+
+    // Staff may only answer their own invitation: accepted or rejected.
+    function staffAnswers(biz) {
+      return memberOf(biz)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assigned', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.assigned.diff(resource.data.assigned).affectedKeys().hasOnly([request.auth.uid])
+        && resource.data.assigned[request.auth.uid] in ['invited', 'accepted', 'rejected']
+        && request.resource.data.assigned[request.auth.uid] in ['accepted', 'rejected'];
+    }
+    // A staff member checks in once per event, as "checkedin" only.
+    function staffChecksIn(biz, aid) {
+      let d = request.resource.data;
+      let ev = bizEvent(biz, d.eventId);
+      return memberOf(biz)
+        && d.keys().hasOnly(['eventId', 'uid', 'supervisorUid', 'status', 'checkInAt', 'loc', 'day'])
+        && d.keys().hasAll(['eventId', 'uid', 'supervisorUid', 'status', 'checkInAt', 'day'])
+        && d.uid == request.auth.uid && aid == d.eventId + '_' + d.uid && d.status == 'checkedin'
+        && d.checkInAt == request.time
+        && d.supervisorUid == ev.supervisorUid
+        && ev.assigned[request.auth.uid] == 'accepted';
+    }
+    // A supervisor finalises attendance for their own events. They cannot change wages or add extra pay.
+    function supervisorMarks(biz, aid) {
+      let d = request.resource.data;
+      let ev = bizEvent(biz, d.eventId);
+      return roleIs(biz, 'supervisor')
+        && ev.supervisorUid == request.auth.uid && d.supervisorUid == request.auth.uid
+        && aid == d.eventId + '_' + d.uid && d.uid in ev.staffIds
+        && d.status in ['present', 'half', 'absent']
+        && d.get('extra', 0) == (resource == null ? 0 : resource.data.get('extra', 0))
+        && (resource != null && resource.data.get('wage', null) != null ? d.wage == resource.data.wage : d.wage == bizMemberWage(biz, d.uid));
+    }
+
+    match /caterers/{biz} {
+      allow read: if isAdmin() || memberOf(biz);
+      allow write: if isAdmin();
+
+      match /members/{uid} {
+        allow read: if bizOwner(biz) || roleIs(biz, 'supervisor') || (signedIn() && request.auth.uid == uid);
+        allow create: if isAdmin() || (bizOwner(biz) && request.resource.data.role in ['supervisor', 'staff']);
+        allow update: if isAdmin() || (bizOwner(biz) && resource.data.role != 'owner' && request.resource.data.role == resource.data.role);
+        allow delete: if isAdmin();
+      }
+      match /events/{id} {
+        allow read: if bizOwner(biz) || (signedIn() && (resource.data.supervisorUid == request.auth.uid || request.auth.uid in resource.data.staffIds));
+        allow create, delete: if bizOwner(biz);
+        allow update: if bizOwner(biz) || staffAnswers(biz);
+      }
+      match /attendance/{aid} {
+        allow read: if bizOwner(biz) || (signedIn() && (resource.data.uid == request.auth.uid || resource.data.supervisorUid == request.auth.uid));
+        allow create: if bizOwner(biz) || staffChecksIn(biz, aid) || supervisorMarks(biz, aid);
+        allow update: if bizOwner(biz) || supervisorMarks(biz, aid);
+        allow delete: if bizOwner(biz);
+      }
+      match /payments/{pid} {
+        allow read: if bizOwner(biz) || (signedIn() && resource.data.uid == request.auth.uid);
+        allow write: if bizOwner(biz);
+      }
+    }
+
+    // Which catering business each login belongs to.
+    match /memberIndex/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin() || bizOwner(resource.data.biz));
+      allow list: if isAdmin();
+      allow create: if isAdmin() || (bizOwner(request.resource.data.biz) && request.resource.data.keys().hasOnly(['biz', 'role']) && request.resource.data.role in ['supervisor', 'staff']);
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (bizOwner(resource.data.biz) && resource.data.role != 'owner');
+    }
+
     // Which cafes each staff login belongs to.
     match /staffIndex/{uid} {
       allow get: if signedIn() && (request.auth.uid == uid || isAdmin());

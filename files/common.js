@@ -77,7 +77,7 @@ export function alarmPlaying() { return Date.now() < alarmEnd; }
 export function audioReady() { return !!(audioCtx && audioCtx.state === 'running'); }
 
 // Web names (the part of the link after the domain) that pages already use.
-export const RESERVED = ['counter', 'kitchen', 'waiter', 'poster', 'admin', 'menu', 'index', 'css', 'js', 'api', 'qr'];
+export const RESERVED = ['counter', 'kitchen', 'waiter', 'poster', 'admin', 'menu', 'index', 'events', 'css', 'js', 'api', 'qr'];
 export function slugify(name) {
   return String(name || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);

@@ -231,3 +231,15 @@ opening the waiter screen straight away.
 - **Purchases calendar:** Counter > Purchases shows a month calendar. Each day shows what was bought that day. Tap a day to see its purchases and add to that day (the date box follows it). *Show whole month* lists everything. Items you buy often show as tap-to-fill buttons.
 - **Customer feedback:** after their food is served, customers see 1 to 5 stars and an optional comment on their phone. The counter shows the average, a bar for each star and the latest comments under *Bills and sales*. In *Settings* you can switch it off and add your Google review link: customers who give 4 or 5 stars see a "Rate us on Google" button; low ratings only reach you. (New rule in `firestore.rules`: publish it.)
 - **Sold-out controls:** Counter > Menu shows how many items are sold out, a search box, *Show only sold out* and *Bring all back* (one tap for the next morning).
+
+## Version 6: YUNO Events (catering software)
+
+New files: `events.html`, `events.js`, `events.css`. Changed: `admin.js`, `common.js`, `firestore.rules`, `vercel.json`, `_redirects`, `netlify.toml`.
+
+1. Upload all files into `files/yuno-update/` (replace old ones).
+2. **Publish the new `firestore.rules`** in the Firebase console (Firestore > Rules > paste > Publish).
+3. Open `/admin`. New section **Catering businesses**: add a business name, short name, owner email and password.
+4. The owner opens `/events`, signs in, adds staff (phone + password) and sends each person their login on WhatsApp.
+5. To rename the product, change `PRODUCT` at the top of `events.js`.
+
+Stage 1 covers events, staff, attendance (supervisor marks, staff check-in with optional location), salary, backup download, English and Malayalam. Client billing, expenses and item tracking are later stages.

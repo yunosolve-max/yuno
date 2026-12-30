@@ -15,7 +15,7 @@ function staffMaker() {
   return helperAuth;
 }
 
-const S = { phase: 'auth', user: null, cafes: [], staff: {}, waiters: {}, slugTouched: false, loginErr: '', loginBusy: false };
+const S = { phase: 'auth', user: null, bizs: [], bizBusy: {}, cafes: [], staff: {}, waiters: {}, slugTouched: false, loginErr: '', loginBusy: false };
 let subs = [], staffSubs = {}, waiterSubs = {}, cardEls = {};
 function stopSubs() {
   subs.forEach(u => { try { u(); } catch (e) {} }); subs = [];
@@ -44,7 +44,15 @@ function adminView() {
     '<label class="field"><span>Number of tables</span><input class="input" name="tables" type="number" min="1" max="100" value="10"></label>' +
     '<label class="field" style="display:flex;gap:10px;align-items:center"><input type="checkbox" name="sample" checked style="width:20px;height:20px"><span style="margin:0">Start with a sample menu the cafe can edit</span></label>' +
     '<p class="err" id="cafe-err" role="alert" hidden></p>' +
-    '<button class="btn-primary" type="submit" id="cafe-submit">Create cafe</button></form></section></div></div>';
+    '<button class="btn-primary" type="submit" id="cafe-submit">Create cafe</button></form></section></div>' +
+    '<div class="o-head" style="margin-top:28px"><div><h1 class="o-title">Catering businesses</h1><p class="o-sub">YUNO Events: events, staff, attendance and salary for catering teams. Staff open <b>' + esc(location.origin) + '/events</b></p></div></div>' +
+    '<div class="admin-grid"><section class="panel"><div id="biz-list"><p class="empty">Loading\u2026</p></div></section>' +
+    '<section class="panel"><h2>Add a catering business</h2><form id="biz-form" novalidate>' +
+    '<label class="field"><span>Business name</span><input class="input" name="name" maxlength="60" required placeholder="Malabar Catering"></label>' +
+    '<label class="field"><span>Short name (letters and numbers)</span><input class="input" name="slug" maxlength="40" required placeholder="malabarcatering" autocapitalize="off" spellcheck="false"></label>' +
+    '<label class="field"><span>Owner email (the owner logs in with this)</span><input class="input" name="email" type="email" required autocapitalize="off"></label>' +
+    '<label class="field"><span>Owner password (8+ letters)</span><input class="input" name="password" type="text" autocomplete="off" required></label>' +
+    '<p class="err" role="alert" hidden></p><button class="btn-primary" type="submit">Create business</button></form></section></div></div>';
 }
 function noteView(title, text) {
   return '<div class="center-note panel"><h1>' + esc(title) + '</h1><p>' + esc(text) + '</p><p style="margin-top:16px"><button class="btn-ghost" data-action="signout">Sign out</button></p></div>';
@@ -58,6 +66,7 @@ function render() {
   if (S.phase === 'notadmin') { app.innerHTML = noteView('Not the admin account', 'You\u2019re signed in as ' + (S.user ? S.user.email : '') + ', which isn\u2019t the YUNO admin. Cafe staff can use the counter screen instead.'); return; }
   app.innerHTML = adminView();
   renderCafes();
+  renderBizs();
 }
 
 /* ---------- Cafe cards (updated in place so typing isn't lost) ---------- */
@@ -176,6 +185,10 @@ onAuthStateChanged(auth, async user => {
   try { await getDoc(doc(db, 'config', 'admin')); }
   catch (e) { S.phase = e && e.code === 'permission-denied' ? 'notadmin' : 'checkfail'; render(); return; }
   S.phase = 'admin'; render();
+  subs.push(onSnapshot(collection(db, 'caterers'), snap => {
+    S.bizs = snap.docs.map(d => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    renderBizs();
+  }, () => {}));
   subs.push(onSnapshot(collection(db, 'cafes'), snap => {
     S.cafes = snap.docs.map(d => Object.assign({ id: d.id }, cleanCafe(d.data()))).sort((a, b) => a.name.localeCompare(b.name));
     const live = new Set(S.cafes.map(c => c.id));
@@ -359,6 +372,24 @@ async function deleteCafe(slug, progress) {
 }
 
 /* ---------- Actions ---------- */
+function renderBizs() {
+  const el = $('#biz-list'); if (!el) return;
+  el.innerHTML = S.bizs.length ? '<ul class="staff-list">' + S.bizs.map(b => '<li><span><b>' + esc(b.name || b.id) + '</b><br><span class="muted">' + esc(b.id) + ' \u00B7 owner ' + esc(b.ownerEmail || '') + '</span></span>' +
+    '<button type="button" class="btn-ghost" data-action="del-biz" data-slug="' + esc(b.id) + '"' + (S.bizBusy[b.id] ? ' disabled' : '') + '>' + (S.bizBusy[b.id] ? 'Deleting\u2026' : 'Delete') + '</button></li>').join('') + '</ul>' : '<p class="empty">No catering business yet. Add one on the right.</p>';
+}
+async function deleteBiz(slug) {
+  for (const sub of ['events', 'attendance', 'payments', 'members']) {
+    for (;;) {
+      const snap = await getDocs(query(collection(db, 'caterers', slug, sub), limit(400)));
+      if (snap.empty) break;
+      const b = writeBatch(db); snap.docs.forEach(d => b.delete(d.ref)); await b.commit();
+      if (snap.size < 400) break;
+    }
+  }
+  const ix = await getDocs(query(collection(db, 'memberIndex'), where('biz', '==', slug)));
+  if (!ix.empty) { const b = writeBatch(db); ix.docs.forEach(d => b.delete(d.ref)); await b.commit(); }
+  await deleteDoc(doc(db, 'caterers', slug));
+}
 function showErr(form, msg) { const p = form.querySelector('.err'); if (!p) return; p.textContent = msg || ''; p.hidden = !msg; }
 
 document.addEventListener('input', e => {
@@ -374,6 +405,13 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-action]'); if (!t) return;
   if (t.dataset.action === 'signout') { await signOut(auth); toast('Signed out.'); }
   if (t.dataset.action === 'retry') { location.reload(); return; }
+  if (t.dataset.action === 'del-biz') {
+    const slug = t.dataset.slug;
+    if (!confirm('Delete ' + slug + ' and ALL its events, staff and salary records? This cannot be undone.')) return;
+    S.bizBusy[slug] = true; renderBizs();
+    try { await deleteBiz(slug); toast('Business deleted.'); } catch (err) { toast('Could not delete. Try again.'); }
+    delete S.bizBusy[slug]; renderBizs(); return;
+  }
   if (t.dataset.action === 'forgot') {
     const f = $('#login-form'), email = f ? f.email.value.trim() : '';
     if (!email) { S.loginErr = 'Type your email above, then tap \u201CForgot password?\u201D again.'; render(); return; }
@@ -415,6 +453,30 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
+
+  if (f.id === 'biz-form') {
+    const name = f.elements.name.value.trim(), slug = slugify(f.elements.slug.value), email = f.elements.email.value.trim().toLowerCase(), pw = f.elements.password.value;
+    const bad = !name ? 'Add the business name.' : !/^[a-z0-9][a-z0-9-]{1,38}$/.test(slug) ? 'Short name: 2 to 39 letters or numbers.' : !/^\S+@\S+\.\S+$/.test(email) ? 'Add a valid owner email.' : pw.length < 8 ? 'Use a password with at least 8 characters.' : S.bizs.some(b => b.id === slug) ? 'That short name is already used.' : '';
+    showErr(f, bad); if (bad) return;
+    const btn = f.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Creating\u2026';
+    try {
+      const helper = staffMaker();
+      const cred = await createUserWithEmailAndPassword(helper, email, pw);
+      const uid = cred.user.uid;
+      await signOut(helper);
+      const b = writeBatch(db);
+      b.set(doc(db, 'caterers', slug), { name, ownerEmail: email, createdAt: serverTimestamp() });
+      b.set(doc(db, 'caterers', slug, 'members', uid), { name: 'Owner', phone: '', role: 'owner', skill: 'other', wage: 0, email, active: true, createdAt: serverTimestamp() });
+      b.set(doc(db, 'memberIndex', uid), { biz: slug, role: 'owner' });
+      await b.commit();
+      f.reset(); toast('Business created. The owner logs in at /events with that email and password.');
+    } catch (err) {
+      const c = err && err.code;
+      showErr(f, c === 'auth/email-already-in-use' ? 'That email already has a login. Use a different email.' : c === 'auth/weak-password' ? 'Choose a stronger password.' : c === 'auth/operation-not-allowed' ? 'Email login is off in Firebase. Turn on Email/Password in Authentication.' : 'Could not create. Check your internet and try again.');
+    }
+    btn.disabled = false; btn.textContent = 'Create business';
+    return;
+  }
 
   if (f.id === 'login-form') {
     const email = f.email.value.trim(), pw = f.password.value;
