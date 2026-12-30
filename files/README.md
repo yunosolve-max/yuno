@@ -240,6 +240,6 @@ New files: `events.html`, `events.js`, `events.css`. Changed: `admin.js`, `commo
 2. **Publish the new `firestore.rules`** in the Firebase console (Firestore > Rules > paste > Publish).
 3. Open `/admin`. New section **Catering businesses**: add a business name, short name, owner email and password.
 4. The owner opens `/events`, signs in, adds staff (phone + password) and sends each person their login on WhatsApp.
-5. To rename the product, change `PRODUCT` at the top of `events.js`.
+5. Admin can open each business with "Open catering app" (no password). Owners sign in at /events.html. To rename the product, change `PRODUCT` at the top of `events.js`.
 
 Stage 1 covers events, staff, attendance (supervisor marks, staff check-in with optional location), salary, backup download, English and Malayalam. Client billing, expenses and item tracking are later stages.

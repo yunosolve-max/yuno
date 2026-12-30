@@ -18,6 +18,7 @@ const T = {
   loginBad: ['Wrong phone/email or password.', 'ഫോൺ/ഇമെയിൽ അല്ലെങ്കിൽ പാസ്‌വേഡ് തെറ്റാണ്.'],
   noAccess: ['This login is not linked to a business yet. Ask your owner.', 'ഈ ലോഗിൻ ഒരു ബിസിനസ്സുമായി ബന്ധിപ്പിച്ചിട്ടില്ല. ഉടമയോട് ചോദിക്കുക.'],
   rulesOld: ['Access is blocked. The YUNO admin must publish the latest Firestore rules (firestore.rules) in Firebase, then try again.', 'പ്രവേശനം തടഞ്ഞു. YUNO അഡ്മിൻ ഏറ്റവും പുതിയ Firestore റൂൾസ് Firebase ൽ പബ്ലിഷ് ചെയ്യണം.'],
+  switchAcct: ['Sign in with a different account', 'മറ്റൊരു അക്കൗണ്ടിൽ ലോഗിൻ ചെയ്യുക'], backAdmin: ['Back to YUNO admin', 'YUNO അഡ്മിനിലേക്ക്' ],
   signout: ['Sign out', 'ലോഗൗട്ട്'], home: ['Home', 'ഹോം'], events: ['Events', 'പരിപാടികൾ'], staff: ['Staff', 'സ്റ്റാഫ്'], salary: ['Salary', 'ശമ്പളം'],
   more: ['More', 'കൂടുതൽ'], work: ['My work', 'എന്റെ ജോലി'], mypay: ['My pay', 'എന്റെ ശമ്പളം'],
   upcoming: ['Upcoming events', 'വരുന്ന പരിപാടികൾ'], staffCount: ['Active staff', 'സ്റ്റാഫ്'], toPay: ['Salary to pay', 'കൊടുക്കാനുള്ള ശമ്പളം'], attn: ['Needs attention', 'ശ്രദ്ധിക്കുക'],
@@ -84,14 +85,14 @@ export function loginEmail(v) {
 }
 const waLink = (phone, msg) => 'https://wa.me/91' + ph10(phone) + '?text=' + encodeURIComponent(msg);
 const val = (f, n) => (f.elements[n] ? String(f.elements[n].value) : '');
-const link = () => location.origin + '/events';
+const link = () => location.origin + '/events.html';
 
 let helperAuth = null;
 const maker = () => helperAuth || (helperAuth = getAuth(initializeApp(firebaseConfig, 'uno-maker')));
 
 // ---------- state ----------
-let hintName = '';
-try { hintName = (new URLSearchParams(location.search).get('n') || '').slice(0, 60); } catch (x) {}
+let hintName = '', hintBiz = '';
+try { const q = new URLSearchParams(location.search); hintName = (q.get('n') || '').slice(0, 60); const bb = (q.get('b') || '').toLowerCase(); hintBiz = /^[a-z0-9][a-z0-9-]{1,39}$/.test(bb) ? bb : ''; } catch (x) {}
 const S = { phase: 'auth', user: null, me: null, bizName: '', members: [], events: [], att: [], pays: [], tab: 'home', detail: null, err: '', busy: false };
 let subs = [];
 const stop = () => { subs.forEach(u => { try { u(); } catch (e) {} }); subs = []; };
@@ -151,7 +152,14 @@ async function enter(u) {
   S.user = u; S.phase = 'loading'; render();
   try {
     const ix = await getDoc(doc(db, 'memberIndex', u.uid));
-    if (!ix.exists()) { S.phase = 'noaccess'; render(); return; }
+    if (!ix.exists()) {
+      // The YUNO admin can open any business from the admin page without the owner's password.
+      if (hintBiz) {
+        let bs = null; try { bs = await getDoc(doc(db, 'caterers', hintBiz)); } catch (x) { bs = null; }
+        if (bs && bs.exists()) { S.me = { biz: hintBiz, role: 'owner', name: 'YUNO Admin', admin: true }; S.tab = 'home'; S.detail = null; closeSheet(); S.phase = 'app'; startSubs(); render(); return; }
+      }
+      S.phase = 'noaccess'; render(); return;
+    }
     const { biz } = ix.data();
     const m = await getDoc(doc(db, 'caterers', biz, 'members', u.uid));
     if (!m.exists() || m.data().active === false) { S.phase = 'noaccess'; render(); return; }
@@ -163,17 +171,17 @@ async function enter(u) {
 onAuthStateChanged(auth, u => { if (!u) { stop(); S.user = null; S.me = null; S.phase = 'login'; render(); } else enter(u); });
 
 // ---------- screens ----------
+const LOGO = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path d="M9 14.5h12v3.8a5.7 5.7 0 0 1-5.7 5.7h-.6A5.7 5.7 0 0 1 9 18.3z" fill="#fff"/><path d="M21 15.8h1.4a2.6 2.6 0 0 1 0 5.2H21" fill="none" stroke="#fff" stroke-width="2"/><path d="M12.6 10.9a3.4 3.4 0 0 1 4.8 0M10.4 8.4a6.6 6.6 0 0 1 9.2 0" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>';
 function top() {
-  return '<header class="top"><span class="logo">YUNO<small>' + esc(PRODUCT.replace(/^YUNO\s*/, '')) + '</small></span>' +
-    '<span class="lang" role="group" aria-label="' + esc(t('language')) + '"><button data-act="lang" data-v="en" aria-pressed="' + (lang === 'en') + '">EN</button><button data-act="lang" data-v="ml" aria-pressed="' + (lang === 'ml') + '">മല</button></span></header>';
+  return '<header class="topbar"><div class="in"><span class="brand">' + LOGO + 'YUNO<span class="brand-sub">' + esc(PRODUCT.replace(/^YUNO\s*/, '')) + '</span></span>' +
+    '<span class="lang" role="group" aria-label="' + esc(t('language')) + '"><button data-act="lang" data-v="en" aria-pressed="' + (lang === 'en') + '">EN</button><button data-act="lang" data-v="ml" aria-pressed="' + (lang === 'ml') + '">മല</button></span></div></header>';
 }
 function loginView() {
-  return top() + '<div class="login"><p class="kicker">' + esc(PRODUCT) + '</p><h1>' + esc(hintName || t('signin')) + '</h1><p class="kicker">' + esc(hintName ? t('signin') : '') + '</p><hr class="rule">' +
-    '<form id="login" novalidate><label class="field"><span>' + esc(t('loginId')) + '</span><input class="input" name="id" autocomplete="username" inputmode="email" autocapitalize="off" required></label>' +
+  return top() + '<div class="login"><p class="kicker">' + esc(PRODUCT) + '</p><h1>' + esc(hintName || t('signin')) + '</h1><p class="kicker">' + esc(hintName ? t('signin') : '') + '</p><div class="card"><form id="login" novalidate><label class="field"><span>' + esc(t('loginId')) + '</span><input class="input" name="loginid" autocomplete="username" inputmode="email" autocapitalize="off" required></label>' +
     '<label class="field"><span>' + esc(t('password')) + '</span><input class="input" type="password" name="pw" autocomplete="current-password" required></label>' +
     (S.err ? '<p class="err" role="alert">' + esc(S.err) + '</p>' : '') +
     '<button class="btn accent" type="submit"' + (S.busy ? ' disabled' : '') + '>' + esc(t('signin')) + '</button></form>' +
-    '<p class="note"><button class="link" data-act="forgot" type="button">' + esc(t('forgot')) + '</button></p></div>';
+    '<p class="note"><button class="link" data-act="forgot" type="button">' + esc(t('forgot')) + '</button></p></div></div>';
 }
 function tabsFor() {
   if (isOwner()) return [['home', 'home'], ['events', 'events'], ['staff', 'staff'], ['salary', 'salary'], ['more', 'more']];
@@ -189,7 +197,7 @@ function render() {
   document.documentElement.lang = lang;
   if (S.phase === 'auth' || S.phase === 'loading') { app.innerHTML = '<p class="loading">…</p>'; return; }
   if (S.phase === 'login') { app.innerHTML = loginView(); return; }
-  if (S.phase === 'noaccess') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('noAccess')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
+  if (S.phase === 'noaccess') { app.innerHTML = top() + '<div class="wrap"><div class="card"><h2>' + esc(t('noAccess')) + '</h2><p class="note" style="margin-bottom:14px">' + esc(S.user && S.user.email ? S.user.email : '') + '</p><button class="btn accent" data-act="signout">' + esc(t('switchAcct')) + '</button></div></div>'; return; }
   if (S.phase === 'rules') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('rulesOld')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
   if (S.phase === 'offline') { app.innerHTML = top() + '<div class="wrap"><h2>' + esc(t('offline')) + '</h2><p><button class="btn ghost small" data-act="signout">' + esc(t('signout')) + '</button></p></div>'; return; }
   let body = '';
@@ -230,7 +238,7 @@ function homeView() {
     '<div class="stats"><div class="stat"><b>' + up.length + '</b><span>' + esc(t('upcoming')) + '</span></div><div class="stat"><b>' + S.members.filter(m => m.active !== false && m.role !== 'owner').length + '</b><span>' + esc(t('staffCount')) + '</span></div>' +
     '<div class="stat"><b class="money">' + rupee(toPay) + '</b><span>' + esc(t('toPay')) + '</span></div><div class="stat"><b>' + at.length + '</b><span>' + esc(t('attn')) + '</span></div></div>' +
     '<hr class="rule"><button class="btn accent" data-act="new-event">+ ' + esc(t('newEvent')) + '</button><hr class="rule"><h2>' + esc(t('attn')) + '</h2>' +
-    (at.length ? at.map(a => '<div class="attn"><button class="link" style="padding:0;min-height:44px;text-align:left" data-act="open" data-id="' + esc(a[0]) + '"><b>' + esc(a[1]) + '</b> – ' + esc(a[2]) + '</button></div>').join('') : '<p class="empty">' + esc(t('allGood')) + '</p>') +
+    (at.length ? at.map(a => '<div class="attn"><button class="link" data-act="open" data-id="' + esc(a[0]) + '"><b>' + esc(a[1]) + '</b> – ' + esc(a[2]) + '</button></div>').join('') : '<p class="empty">' + esc(t('allGood')) + '</p>') +
     (up.length ? '<hr class="rule"><h2>' + esc(t('upcoming')) + '</h2><ul class="list">' + up.slice(0, 4).map(eventRow).join('') + '</ul>' : '');
 }
 function eventsView() {
@@ -255,7 +263,7 @@ function detailView(id) {
 function staffRow(e, r, canMark) {
   const a = r.a, uid = r.m.id, ch = e.changes && e.changes.length ? e.changes[e.changes.length - 1].text : '';
   const stCls = r.st === 'accepted' ? 'ok' : r.st === 'rejected' ? 'bad' : 'warn';
-  let h = '<li style="padding:14px 0"><span class="t" style="font-family:var(--serif);font-size:18px">' + esc(r.m.name) + '<span class="tag ' + stCls + '">' + esc(t(r.st)) + '</span></span><span class="s note">' + esc(t(r.m.skill || 'other')) + (a && a.status === 'checkedin' ? ' · ' + esc(t('checkedin')) : '') + (a && a.loc ? ' · 📍' : '') + '</span>';
+  let h = '<li class="stafrow"><span class="nm">' + esc(r.m.name) + '<span class="tag ' + stCls + '">' + esc(t(r.st)) + '</span></span><span class="s note">' + esc(t(r.m.skill || 'other')) + (a && a.status === 'checkedin' ? ' · ' + esc(t('checkedin')) : '') + (a && a.loc ? ' · 📍' : '') + '</span>';
   if (canMark) {
     h += '<div class="chips" style="margin:10px 0 4px">' + ['present', 'half', 'absent'].map(s => '<button class="chip" data-act="mark" data-id="' + esc(e.id) + '" data-uid="' + esc(uid) + '" data-v="' + s + '" aria-pressed="' + (!!a && a.status === s) + '">' + esc(t(s)) + '</button>').join('') +
       (finalised(a) && isOwner() ? '<button class="chip" data-act="extra" data-id="' + esc(e.id) + '" data-uid="' + esc(uid) + '">' + esc(t('extra')) + (a.extra ? ': ' + rupee(a.extra) : '') + '</button>' : '') + '</div>';
@@ -282,10 +290,10 @@ function workView() {
   const mine = S.events.filter(e => e.assigned && e.assigned[uid] && live(e) && e.date >= addDays(td, -1)).sort(byDate);
   const inv = mine.filter(e => e.assigned[uid] === 'invited'), acc = mine.filter(e => e.assigned[uid] === 'accepted');
   return '<h1>' + esc(S.me.name) + '</h1><hr class="rule">' +
-    (inv.length ? '<h2>' + esc(t('newInvites')) + '</h2>' + inv.map(e => '<div style="padding:14px 0;border-top:1px solid var(--rule)"><span class="t" style="font-family:var(--serif);font-size:19px">' + esc(e.client) + '</span><span class="s note">' + esc(fd(e.date)) + (e.time ? ' · ' + esc(e.time) : '') + (e.venue ? ' · ' + esc(e.venue) : '') + '</span><div class="row" style="margin-top:10px"><button class="btn accent" data-act="respond" data-id="' + esc(e.id) + '" data-v="accepted">' + esc(t('accept')) + '</button><button class="btn ghost" data-act="respond" data-id="' + esc(e.id) + '" data-v="rejected">' + esc(t('reject')) + '</button></div></div>').join('') + '<hr class="rule">' : '') +
+    (inv.length ? '<h2>' + esc(t('newInvites')) + '</h2>' + inv.map(e => '<div class="card"><span class="nm">' + esc(e.client) + '</span><span class="s note">' + esc(fd(e.date)) + (e.time ? ' · ' + esc(e.time) : '') + (e.venue ? ' · ' + esc(e.venue) : '') + '</span><div class="row" style="margin-top:10px"><button class="btn accent" data-act="respond" data-id="' + esc(e.id) + '" data-v="accepted">' + esc(t('accept')) + '</button><button class="btn ghost" data-act="respond" data-id="' + esc(e.id) + '" data-v="rejected">' + esc(t('reject')) + '</button></div></div>').join('') + '<hr class="rule">' : '') +
     '<h2>' + esc(t('yourWork')) + '</h2>' + (acc.length ? acc.map(e => {
       const a = attOf(e.id, uid), ch = e.changes && e.changes.length ? e.changes[e.changes.length - 1].text : '';
-      return '<div style="padding:14px 0;border-top:1px solid var(--rule)"><span class="t" style="font-family:var(--serif);font-size:19px">' + esc(e.client) + '</span><span class="s note">' + esc(fd(e.date)) + (e.time ? ' · ' + esc(e.time) : '') + (e.venue ? ' · ' + esc(e.venue) : '') + '</span>' +
+      return '<div class="card"><span class="nm">' + esc(e.client) + '</span><span class="s note">' + esc(fd(e.date)) + (e.time ? ' · ' + esc(e.time) : '') + (e.venue ? ' · ' + esc(e.venue) : '') + '</span>' +
         (ch ? '<div class="warnbox"><b>' + esc(t('changed')) + ':</b> ' + esc(ch) + '</div>' : '') +
         (a ? '<p class="note">' + esc(t(a.status === 'checkedin' ? 'waitingSup' : a.status)) + '</p>' : (e.date === td ? '<button class="btn accent" data-act="checkin" data-id="' + esc(e.id) + '">' + esc(t('checkIn')) + '</button>' : '')) + '</div>';
     }).join('') : '<p class="empty">' + esc(t('noWork')) + '</p>');
@@ -293,7 +301,7 @@ function workView() {
 function payView() {
   const uid = S.user.uid, k = money(uid), mine = S.att.filter(a => finalised(a)).sort((a, b) => String(b.day).localeCompare(String(a.day)));
   return '<h1>' + esc(t('mypay')) + '</h1><div class="stats"><div class="stat"><b class="money">' + rupee(k.earned) + '</b><span>' + esc(t('earned')) + '</span></div><div class="stat"><b class="money">' + rupee(k.paid) + '</b><span>' + esc(t('paid')) + '</span></div></div>' +
-    '<p style="margin:18px 0"><span class="note">' + esc(k.balance < 0 ? t('advanceOut') : t('balance')) + '</span><br><b class="money" style="font:500 38px var(--serif)">' + rupee(Math.abs(k.balance)) + '</b></p><hr class="rule">' +
+    '<p style="margin:18px 0"><span class="note">' + esc(k.balance < 0 ? t('advanceOut') : t('balance')) + '</span><br><b class="money" style="font:700 38px var(--font);letter-spacing:-.04em">' + rupee(Math.abs(k.balance)) + '</b></p><hr class="rule">' +
     (mine.length ? '<ul class="list">' + mine.map(a => '<li class="sel"><label style="flex:1">' + esc((evOf(a.eventId) || { client: '' }).client) + '<br><span class="note">' + esc(fd(a.day)) + ' · ' + esc(t(a.status)) + '</span></label><b class="money">' + rupee(amt(a)) + '</b></li>').join('') + '</ul>' : '<p class="empty">' + esc(t('noWork')) + '</p>') +
     (S.pays.length ? '<hr class="rule"><h2>' + esc(t('payments')) + '</h2><ul class="list">' + S.pays.map(p => '<li class="sel"><label style="flex:1">' + esc(t(p.type)) + '<br><span class="note">' + esc(fd(p.date)) + (p.note ? ' · ' + esc(p.note) : '') + '</span></label><b class="money">' + rupee(p.amount) + '</b></li>').join('') + '</ul>' : '');
 }
@@ -301,7 +309,7 @@ function moreView() {
   return '<h1>' + esc(t('more')) + '</h1><p class="kicker">' + esc(S.me.name) + ' · ' + esc(t(S.me.role === 'owner' ? 'roleOwner' : S.me.role === 'supervisor' ? 'roleSup' : 'roleStaff')) + '</p><hr class="rule">' +
     '<h3>' + esc(t('language')) + '</h3><div class="chips" style="margin-top:8px"><button class="chip" data-act="lang" data-v="en" aria-pressed="' + (lang === 'en') + '">English</button><button class="chip" data-act="lang" data-v="ml" aria-pressed="' + (lang === 'ml') + '">മലയാളം</button></div>' +
     (isOwner() ? '<hr class="rule"><p class="note">' + esc(t('backupHelp')) + '</p><div class="row"><button class="btn ghost" data-act="backup">' + esc(t('backup')) + '</button><button class="btn ghost" data-act="backup-csv">' + esc(t('backupSalary')) + '</button></div>' : '') +
-    '<hr class="rule"><button class="btn ghost" data-act="signout">' + esc(t('signout')) + '</button>';
+    '<hr class="rule">' + (S.me.admin ? '<p><a class="btn accent" href="/admin">' + esc(t('backAdmin')) + '</a></p>' : '') + '<button class="btn ghost" data-act="signout">' + esc(t('signout')) + '</button>';
 }
 
 // ---------- sheets (pop-up forms) ----------
@@ -361,7 +369,7 @@ function assignSheet(id) {
   sheet('<h2>' + esc(t('assign')) + '</h2><p class="note">' + esc(e.client) + ' · ' + esc(fd(e.date)) + ' · ' + esc(t('staffNeeded')) + ' ' + (Number(e.staffNeeded) || 0) + '</p><form id="assign-form" data-id="' + esc(id) + '">' +
     (list.length ? list.map(m => { const c = conflicts(e, m.id), r = record(m.id);
       return '<div class="sel"><input type="checkbox" name="u" id="u-' + esc(m.id) + '" value="' + esc(m.id) + '"' + (cur[m.id] ? ' checked' : '') + '><label for="u-' + esc(m.id) + '">' + esc(m.name) + ' <span class="note">· ' + esc(t(m.skill || 'other')) + ' · ' + r.worked + ' ' + esc(t('worked')) + ', ' + r.missed + ' ' + esc(t('missed')) + '</span>' +
-        (c.length ? '<br><span style="color:var(--warn);font-size:14px">⚠ ' + esc(t('alsoOn', { x: c[0].client })) + '</span>' : '') + '</label></div>'; }).join('') : '<p class="empty">' + esc(t('staff')) + '?</p>') +
+        (c.length ? '<br><span style="color:var(--butter-text);font-size:14px;font-weight:600">⚠ ' + esc(t('alsoOn', { x: c[0].client })) + '</span>' : '') + '</label></div>'; }).join('') : '<p class="empty">' + esc(t('staff')) + '?</p>') +
     errP() + actions() + '</form>');
 }
 async function saveAssign(f) {
@@ -402,7 +410,7 @@ async function saveStaff(f) {
 function salarySheet(uid) {
   const m = member(uid), k = money(uid), mine = S.att.filter(a => a.uid === uid && finalised(a)).sort((a, b) => String(b.day).localeCompare(String(a.day))), pays = S.pays.filter(p => p.uid === uid);
   sheet('<h2>' + esc(m.name) + '</h2><div class="stats"><div class="stat"><b class="money">' + rupee(k.earned) + '</b><span>' + esc(t('earned')) + '</span></div><div class="stat"><b class="money">' + rupee(k.paid) + '</b><span>' + esc(t('paid')) + '</span></div></div>' +
-    '<p style="margin:14px 0"><span class="note">' + esc(k.balance < 0 ? t('advanceOut') : t('balance')) + '</span><br><b class="money" style="font:500 34px var(--serif)">' + rupee(Math.abs(k.balance)) + '</b></p>' +
+    '<p style="margin:14px 0"><span class="note">' + esc(k.balance < 0 ? t('advanceOut') : t('balance')) + '</span><br><b class="money" style="font:700 34px var(--font);letter-spacing:-.04em">' + rupee(Math.abs(k.balance)) + '</b></p>' +
     '<div class="row"><button class="btn ghost" data-act="pay-open" data-uid="' + esc(uid) + '" data-type="advance">' + esc(t('addAdvance')) + '</button><button class="btn accent" data-act="pay-open" data-uid="' + esc(uid) + '" data-type="payment">' + esc(t('addPay')) + '</button></div>' +
     (mine.length ? '<hr class="rule"><ul class="list">' + mine.map(a => '<li class="sel"><label style="flex:1">' + esc((evOf(a.eventId) || { client: '' }).client) + '<br><span class="note">' + esc(fd(a.day)) + ' · ' + esc(t(a.status)) + '</span></label><b class="money">' + rupee(amt(a)) + '</b></li>').join('') + '</ul>' : '') +
     (pays.length ? '<hr class="rule"><h3>' + esc(t('payments')) + '</h3><ul class="list">' + pays.map(p => '<li class="sel"><label style="flex:1">' + esc(t(p.type)) + '<br><span class="note">' + esc(fd(p.date)) + (p.note ? ' · ' + esc(p.note) : '') + '</span></label><b class="money">−' + rupee(p.amount) + '</b></li>').join('') + '</ul>' : '') +
@@ -473,7 +481,7 @@ document.addEventListener('click', async ev => {
   else if (act === 'signout') { stop(); closeSheet(); try { await signOut(auth); } catch (e) {} }
   else if (act === 'close-sheet') closeSheet();
   else if (act === 'forgot') {
-    const id2 = $('#login input[name=id]'), em = id2 ? id2.value.trim() : '';
+    const id2 = $('#login input[name=loginid]'), em = id2 ? id2.value.trim() : '';
     if (em.indexOf('@') < 1) { toast(t('resetNeedEmail')); return; }
     try { await sendPasswordResetEmail(auth, em); toast(t('resetSent')); } catch (e) { toast(t('resetSent')); }
   }
@@ -495,16 +503,17 @@ document.addEventListener('click', async ev => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
 document.addEventListener('submit', async e => {
   const f = e.target; e.preventDefault();
-  if (f.id === 'login') {
-    const email = loginEmail(val(f, 'id')), pw = val(f, 'pw');
+  const fid = f.getAttribute('id');
+  if (fid === 'login') {
+    const email = loginEmail(val(f, 'loginid')), pw = val(f, 'pw');
     if (!email || !pw) { S.err = t('loginBad'); render(); return; }
     S.err = ''; S.busy = true; render();
     try { await signInWithEmailAndPassword(auth, email, pw); S.busy = false; } catch (err) { S.busy = false; S.err = t('loginBad'); render(); }
   }
-  else if (f.id === 'ev-form') saveEvent(f);
-  else if (f.id === 'assign-form') saveAssign(f);
-  else if (f.id === 'staff-form') saveStaff(f);
-  else if (f.id === 'pay-form') savePay(f);
-  else if (f.id === 'extra-form') saveExtra(f);
-  else if (f.id === 'checkin-form') saveCheckin(f);
+  else if (fid === 'ev-form') saveEvent(f);
+  else if (fid === 'assign-form') saveAssign(f);
+  else if (fid === 'staff-form') saveStaff(f);
+  else if (fid === 'pay-form') savePay(f);
+  else if (fid === 'extra-form') saveExtra(f);
+  else if (fid === 'checkin-form') saveCheckin(f);
 });
